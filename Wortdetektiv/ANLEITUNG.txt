@@ -1,0 +1,76 @@
+DIE WORTDETEKTIVE – ONLINE-UPDATE
+================================
+
+Deine bestehende App: https://wortdetektive2.netlify.app/
+Der QR-Code bleibt unverändert, sofern du dasselbe Netlify-Projekt aktualisierst.
+Die 165 Aufgaben und sechs Lernwelten sind erhalten.
+
+WICHTIG: Dieses Paket enthält Serverfunktionen. NICHT einfach die HTML-Datei
+oder ZIP bei Netlify Drop hochladen. Das würde die Funktionen nicht zuverlässig
+bauen. Es gibt zwei Wege. Der empfohlene Weg ist über ein privates Git-Repository.
+
+WEG A – MIT GITHUB (ohne Terminal)
+1. ZIP entpacken. Die Datei netlify.toml muss im Wurzelordner liegen.
+2. In GitHub ein neues PRIVATES Repository anlegen (z. B. wortdetektive).
+   Die Inhalte des entpackten Ordners hochladen, nicht die ZIP-Datei.
+   Keine .env-Datei, keine Passwörter, keine Datenbank-URL hochladen.
+3. In Netlify das BESTEHENDE Projekt wortdetektive2 öffnen.
+   Project configuration > Developer settings > Continuous deployment
+   > Repository > Link repository (Bezeichnungen können variieren).
+   Das neue Repository auswählen. Kein neues Netlify-Projekt erstellen.
+4. Build-Einstellungen: Base directory leer, Publish directory public,
+   Functions directory netlify/functions. Build command kann leer bleiben.
+   Netlify installiert die Abhängigkeit pg und bündelt die Funktion.
+5. Die schon hinterlegten Variablen DATABASE_URL und ADMIN_PASSWORD müssen
+   auf dem bestehenden Projekt für Functions/Live app verfügbar sein.
+   ADMIN_PASSWORD muss mindestens 14 Zeichen lang sein.
+6. Deploy auslösen. In Deploys auf Published/Ready warten.
+
+WEG B – NETLIFY CLI (wenn Node.js und npm installiert sind)
+Terminal im entpackten Ordner öffnen:
+   npm install
+   npx netlify-cli login
+   npx netlify-cli link
+Das BESTEHENDE Projekt wortdetektive2 auswählen. .netlify ist in .gitignore.
+   npx netlify-cli deploy --prod --dir=public --functions=netlify/functions
+Das ist ein Produktionsdeploy. Bei einer Git-Verknüpfung kann ein späterer
+Git-Build den manuellen Deploy ersetzen.
+
+ERSTER TEST (nur fiktive Aliasse)
+1. Die bekannte URL öffnen und als Alias Lehrkraft anmelden.
+   Passwort: dein ADMIN_PASSWORD (nur bei Netlify hinterlegt).
+2. Auf "Datenbankverbindung prüfen" klicken.
+   Wenn eine Warnung oder ein Fehler erscheint, noch keine echten Aliasse anlegen.
+   Der Test prüft die aktuelle DB-Rolle und öffentliche Tabellenrechte, nicht
+   sämtliche denkbaren Rechte auf Funktionen, Views oder anderen Schemas.
+3. Im Feld "Aliasse gesammelt anlegen" Silberfuchs und Leseluchs jeweils in
+   einer eigenen Zeile eingeben. "PINs automatisch erzeugen" anklicken.
+   PINs werden einmalig angezeigt, können gedruckt werden und sind nicht
+   im Klartext in der Datenbank gespeichert. Bereits vorhandene Aliasse
+   werden übersprungen. "Neu" in der Tabelle setzt eine PIN ausdrücklich zurück.
+4. Abmelden. Als Silberfuchs mit dem neuen PIN anmelden, eine Aufgabe lösen
+   und speichern. Abmelden. Am zweiten Gerät mit dem gleichen Alias anmelden:
+   Der Spielstand muss erscheinen. Leseluchs muss einen getrennten Stand haben.
+5. Falsche PIN überprüfen; nach fünf Versuchen greift die Sperre.
+   Nach einem PIN-Wechsel müssen alte Sitzungen ungültig sein.
+6. Eigene Aufgabe in Level 4 ergänzen, bearbeiten und exportieren/importieren.
+7. Erst wenn diese Tests erfolgreich sind und die schulische Freigabe vorliegt,
+   echte Aliasse anlegen. Keine Klartexte oder Namen als Aufgabenantwort speichern.
+
+FEHLER
+- "Serverfunktion noch nicht verfügbar": Es wurde nur die statische Demo
+  veröffentlicht. Weg A/B verwenden.
+- "Server noch nicht eingerichtet": Variablen prüfen, erneut deployen.
+- "Serverfehler": Netlify Function Logs prüfen, ohne Zugangsdaten zu teilen.
+  Pooler-Adresse und technischen Benutzer wortdetektive_app prüfen.
+  TLS-Zertifikatprüfung ist aktiv. Nicht zur Fehlerbehebung deaktivieren.
+- Vergessene PIN: Lehrkraftübersicht > Neu. Fortschritt bleibt erhalten.
+- Ein vierstelliger PIN ist für ein spielerisches, pseudonymisiertes System
+  gedacht, nicht für sensible Daten. Zugriff auf SQL-Editor und Netlify schützen.
+
+TESTSTATUS
+Syntaxprüfungen und automatisierter API-Test mit simulierter Datenbank
+erfolgreich. 165 eindeutige Aufgaben-IDs geprüft. Keine Live-Verbindung zu
+Supabase, kein realer Netlify-Build und kein vollständiger Browser-Test
+der neuen Oberfläche durchgeführt. Die produktive Rechteprüfung und
+geräteübergreifende Speicherung müssen nach deinem Deploy bestätigt werden.
