@@ -1,65 +1,177 @@
-const root=document.querySelector("#app"),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let subject="de",mode="research",assignments=[],user=null,progress={},custom=[],current=null,idx=0,hints=0,hidden=false,checked=false,online=false;
-const all=()=>[...tasks,...custom], norm=s=>s.trim().replace(/\s+/g," ").replace(/\s*\+\s*/g,"+");
-async function api(action,data={}){let r=await fetch('/.netlify/functions/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data})});let j;try{j=await r.json()}catch{throw Error("Serverfunktion noch nicht verfügbar.")};if(!r.ok)throw Error(j.error||"Verbindung fehlgeschlagen");return j}
-function show(html){root.innerHTML=html;window.scrollTo(0,0)}
-function login(){show('<section class="hero"><div class="tag">Die geheime Lernakademie</div><h1>Die Detektivakademie</h1><p>Deutsch und Mathematik. Viele geheime Spuren. Bist du bereit?</p><small>Knobeln, lesen, schreiben und kombinieren – ohne Zeitdruck.</small></section><section class="card"><h2>Dein Detektiv-Ausweis</h2><form id="login"><label>Alias-Name<input name="alias" required maxlength="40" autocomplete="username"></label><label>PIN / Lehrkraft-Passwort<input name="pin" type="password" required autocomplete="current-password"></label><button>Abenteuer fortsetzen</button></form><p id="msg" role="alert"></p><button id="demo" class="secondary">Demo ausprobieren (nur dieses Gerät)</button><p class="muted">Demo: keine echten Kindernamen eingeben. Test-Alias: Silberfuchs.</p></section>');document.querySelector("#login").onsubmit=async e=>{e.preventDefault();let f=new FormData(e.target);try{let r=await api("login",{alias:f.get("alias"),pin:f.get("pin")});user=r.user;progress=r.progress||{};custom=r.custom||[];assignments=r.assignments||[];online=true;user.admin?teacher():home()}catch(err){document.querySelector("#msg").textContent="Anmeldung nicht möglich: "+err.message}};document.querySelector("#demo").onclick=()=>{user={alias:"Silberfuchs"};online=false;try{progress=JSON.parse(localStorage.getItem("wd-demo")||"{}")}catch{progress={}}home()}}
-function home(){if(!user)return login();if(user.admin)return teacher();
-let bank=all().filter(t=>subjectOf(t)===subject&&(subject==="math"|| (mode==="train")===(t.mode==="train")));
-let n=bank.filter(t=>progress[t.id]?.done).length;
-let due=bank.filter(t=>progress[t.id]?.correct===false||progress[t.id]?.due&&Date.parse(progress[t.id].due)<=Date.now());
-let assigned=all().filter(t=>assignments.includes(t.id)&&!progress[t.id]?.done);
-let weakness=w=>{let p=bank.filter(t=>t.world===w&&progress[t.id]?.done);return p.length?p.filter(t=>progress[t.id].correct===false).length/p.length:0};let recommended=[...due,...bank.filter(t=>!progress[t.id]?.done).sort((a,b)=>weakness(b.world)-weakness(a.world)||a.level-b.level)].filter((t,i,a)=>a.indexOf(t)===i).slice(0,8);
-show('<section class="hero"><div class="tag">Dein Detektivbüro · '+(online?"Online":"Demo – lokal")+'</div><h1>Hallo, '+esc(user.alias)+'!</h1><p>'+n+' von '+bank.length+' Spuren bearbeitet.</p><div class="progress"><i style="width:'+100*n/Math.max(1,bank.length)+'%"></i></div></section><section class="card"><div class="row"><button id="de" class="'+(subject==="de"?"":"secondary")+'">📖 Deutsch</button><button id="math" class="'+(subject==="math"?"":"secondary")+'">➗ Mathematik</button></div><div class="row"><button id="train" class="'+(mode==="train"?"":"secondary")+'">Training</button><button id="research" class="'+(mode==="research"?"":"secondary")+'">Forschen</button></div><p>'+(mode==="train"?"Übe ohne Zeitdruck und wiederhole schwierige Spuren.":"Entdecke neue Fälle und erkläre deine Lösungen.")+'</p><button id="recommend">Empfohlene Übungen ('+recommended.length+')</button><button id="errors" class="secondary">Wiederholen ('+due.length+')</button><button id="assigned" class="secondary">Auftrag der Lehrkraft ('+assigned.length+')</button></section><div class="grid">'+worlds.filter(w=>w.id.startsWith("mat-")===(subject==="math")).map(w=>'<article class="card"><div class="icon">'+w.icon+'</div><h2>'+esc(w.name)+'</h2><p>'+esc(w.desc)+'</p>'+[...new Set(bank.filter(t=>t.world===w.id).map(t=>t.level))].sort((a,b)=>a-b).map(l=>{let ts=bank.filter(t=>t.world===w.id&&t.level===l),n=ts.filter(t=>progress[t.id]?.done).length;return '<button class="secondary" data-world="'+w.id+'" data-level="'+l+'">Level '+l+' · '+n+'/'+ts.length+'</button>'}).join("")+'</article>').join("")+'</div><button class="secondary" id="logout">Abmelden</button>');
-for(let x of ["de","math"])root.querySelector("#"+x).onclick=()=>{subject=x;home()};
-for(let x of ["train","research"])root.querySelector("#"+x).onclick=()=>{mode=x;home()};
-function launch(ts){if(!ts.length)return;current=ts;idx=0;reset();exercise()}
-root.querySelector("#recommend").onclick=()=>launch(recommended);
-root.querySelector("#errors").onclick=()=>launch(due);
-root.querySelector("#assigned").onclick=()=>launch(assigned);
-root.querySelectorAll("[data-world]").forEach(b=>b.onclick=()=>{let w=b.dataset.world,l=+b.dataset.level,ts=bank.filter(t=>t.world===w&&t.level===l);if(mode==="train"){ts=ts.sort((a,b)=>Number(!!progress[a.id]?.done)-Number(!!progress[b.id]?.done)).slice(0,8);if(subject==="math")ts=[...ts,...variableSeries(w,l).slice(0,4)];else if(ts.every(t=>progress[t.id]?.done))ts=variableSeries(w,l);else if(["gross","copy","read","master"].includes(w))ts=[...ts,...variableSeries(w,l).filter(t=>names.some(n=>t.s.includes(n)||t.a.includes(n))).slice(0,2).map(freshGerman)]}else ts.sort((a,b)=>Number(!!progress[a.id]?.done)-Number(!!progress[b.id]?.done));launch(ts)});
-root.querySelector("#logout").onclick=logout}
-function visual(t){let shapes={Quadrat:'<rect x="40" y="20" width="80" height="80"/>',Rechteck:'<rect x="20" y="35" width="120" height="55"/>',Dreieck:'<polygon points="80,10 145,105 15,105"/>',Kreis:'<circle cx="80" cy="60" r="45"/>',Fünfeck:'<polygon points="80,10 145,50 120,110 40,110 15,50"/>',Würfel:'<path d="M30 40 L90 40 L90 100 L30 100 Z M30 40 L65 15 L125 15 L90 40 M125 15 V75 L90 100"/>',Quader:'<path d="M15 50 H105 V100 H15 Z M15 50 L45 25 H135 L105 50 M135 25 V75 L105 100"/>',Kugel:'<circle cx="80" cy="60" r="45"/><ellipse cx="80" cy="60" rx="45" ry="15" fill="none"/>',Zylinder:'<path d="M35 30 V90 A45 15 0 0 0 125 90 V30"/><ellipse cx="80" cy="30" rx="45" ry="15"/>',Kegel:'<path d="M35 90 L80 10 L125 90"/><ellipse cx="80" cy="90" rx="45" ry="15"/>'};
-return (t.shape?'<svg viewBox="0 0 160 120" width="220" style="max-width:100%" fill="#a6d4c8" stroke="#18545a" stroke-width="3" aria-label="Geometrische Figur">'+shapes[t.shape]+'</svg>':'')+(t.shape?'<button class="secondary" id="rotateShape">Figur drehen</button>':'')+(t.table?'<table><tr><th>Farbe</th><th>Anzahl</th></tr>'+t.table.map(([k,v])=>'<tr><td>'+esc(k)+'</td><td>'+v+'</td></tr>').join("")+'</table>':'')+(t.groups?'<p>Tippe auf mögliche Kombinationen zum Markieren:</p><div class="row">'+Array.from({length:t.groups.reduce((a,b)=>a*b,1)},(_,i)=>'<button type="button" class="secondary combo" aria-pressed="false">'+String.fromCharCode(65+Math.floor(i/(t.groups[1]*(t.groups[2]||1))))+'–'+(Math.floor(i/(t.groups[2]||1))%t.groups[1]+1)+(t.groups[2]?"–"+(i%t.groups[2]+1):"")+'</button>').join("")+'</div>':'')}
-function reset(){hints=0;hidden=false;checked=false}
-function exercise(){let t=current[idx];show('<div class="row"><span class="badge">Level '+t.level+' · Spur '+(idx+1)+' / '+current.length+'</span><span class="muted">'+esc(worlds.find(w=>w.id===t.world)?.name||t.world)+(t.variable?' · Zusatzübung (ohne Einzelwertung)':'')+'</span></div><section class="card"><h2>'+esc(t.q)+'</h2><div class="story" id="story">'+esc(t.s)+'</div>'+visual(t)+(t.type==="copy"?'<button id="cover">Text verdecken</button>':'')+'<label>Deine Lösung'+(t.world.startsWith("mat-")?( /^\d+$/.test(t.a.trim())?'<input id="answer" type="text" inputmode="numeric" autocomplete="off" placeholder="?" style="width:7ch;max-width:100%;font-size:1.35rem;text-align:center;display:block">':t.type==="open"||t.a.length>45||t.a.includes("\n")?'<textarea id="answer" rows="2" placeholder="Dein Rechenweg …" style="min-height:65px;max-width:32rem;display:block"></textarea>':'<input id="answer" type="text" autocomplete="off" placeholder="Deine Lösung" style="width:22ch;max-width:100%;display:block">'):'<textarea id="answer" placeholder="Schreibe hier …"></textarea>')+'</label><button id="check">Überprüfen</button><button id="hint" class="secondary">Hinweis</button><div id="help" aria-live="polite"></div><div id="result" aria-live="polite"></div></section><button class="secondary" id="skip">Überspringen</button><button class="secondary" id="back">Zur Lernwelt</button>');let answer=root.querySelector("#answer");let rotation=0;const rotate=root.querySelector("#rotateShape");if(rotate)rotate.onclick=()=>{rotation+=45;root.querySelector("svg").style.transform="rotate("+rotation+"deg)";};root.querySelectorAll(".combo").forEach(b=>b.onclick=()=>{let on=b.getAttribute("aria-pressed")==="true";b.setAttribute("aria-pressed",String(!on));b.classList.toggle("secondary",on)});if(t.type==="copy"){answer.disabled=true;root.querySelector("#cover").onclick=()=>{hidden=!hidden;root.querySelector("#story").textContent=hidden?"🔒 Text verdeckt":t.s;root.querySelector("#cover").textContent=hidden?"Text wieder zeigen":"Text verdecken";answer.disabled=!hidden; if(hidden)answer.focus()}}root.querySelector("#hint").onclick=()=>{hints=Math.min(100,hints+1);root.querySelector("#help").textContent=hints===1?"💡 "+t.h:"💡 Lösungshinweis: "+t.a.slice(0,Math.max(3,Math.ceil(t.a.length/3)))+" …"};root.querySelector("#check").onclick=()=>{if(!answer.value.trim())return;let ok=norm(answer.value)===norm(t.a)||(t.world==="read"&&norm(answer.value).replace(/[.!?]$/,"").toLowerCase()===norm(t.a).replace(/[.!?]$/,"").toLowerCase()),open=t.type==="open";checked=true;root.querySelector("#result").innerHTML='<div class="feedback"><b>'+ (open?"Vergleiche und kontrolliere selbst":ok?"Richtig!":"Noch nicht ganz – vergleiche genau.")+'</b><p>Musterlösung: '+esc(t.a)+'</p><p>'+esc(t.h)+'</p>'+(open?'<p>Stimmt deine Lösung inhaltlich bzw. beim Abschreiben genau überein?</p>':'')+'<button id="save">'+(open?"Ja, ich habe geprüft":ok?"Weiter":"Jetzt verstanden – weiter")+'</button><button class="secondary" id="retry">Noch einmal versuchen</button><div id="saveError" role="alert"></div></div>';root.querySelector("#save").onclick=async()=>{let btn=root.querySelector("#save");if(btn.disabled)return;btn.disabled=true;let item=interval({done:true,correct:open?null:ok,hints},progress[t.id]);try{if(!t.variable){if(online){let r=await api("save",{id:t.id,item});item=r.item||item}progress[t.id]=item;}if(!online)localStorage.setItem("wd-demo",JSON.stringify(progress));next()}catch(e){btn.disabled=false;root.querySelector("#saveError").textContent="Nicht gespeichert: "+e.message}};if(open){let wrong=document.createElement("button");wrong.className="secondary";wrong.textContent="Das muss ich noch üben";root.querySelector("#save").after(wrong);wrong.onclick=()=>{open=false;ok=false;root.querySelector("#save").click()}}root.querySelector("#retry").onclick=()=>{root.querySelector("#result").innerHTML="";answer.focus()}};root.querySelector("#skip").onclick=next;root.querySelector("#back").onclick=home}
-function next(){if(++idx>=current.length){show('<section class="hero"><div class="tag">Mission beendet</div><h1>🔎 Gut geforscht!</h1><p>Du hast dieses Level bearbeitet. Wähle eine neue Herausforderung.</p><button id="again">Zur Übersicht</button></section>');root.querySelector("#again").onclick=home}else{reset();exercise()}}
-async function logout(){if(online)try{await api("logout")}catch(e){alert("Abmeldung konnte nicht bestätigt werden. Bitte erneut versuchen.");return}user=null;progress={};custom=[];assignments=[];online=false;login()}
-function renderStudentManagement(accounts, reload){
- const list=root.querySelector("#list");
- list.innerHTML='<section id="student-management"><h3>Schülerverwaltung</h3><label>Alias suchen<input id="student-search" placeholder="Alias"></label><label>Status<select id="student-filter"><option value="active">Aktive Konten</option><option value="archived">Archivierte Konten</option><option value="all">Alle Konten</option></select></label><label><input type="checkbox" style="width:auto;min-width:20px" id="student-all"> Sichtbare Konten auswählen</label><p id="student-count" aria-live="polite"></p><div id="student-rows"></div><div><button class="secondary" data-manage="archive">Archivieren</button> <button class="secondary" data-manage="restore">Reaktivieren</button> <button class="secondary" data-manage="delete">Endgültig löschen</button></div><p id="student-message" role="status"></p></section>';
- const panel=list.querySelector("#student-management"), get=id=>panel.querySelector("#"+id);
- let selected=new Set(), visible=[], busy=false;
- function update(){
-  const filter=get("student-filter").value, search=get("student-search").value.trim().toLowerCase();
-  visible=accounts.filter(a=>(filter==="all"||(filter==="archived")===!!a.archived)&&a.alias.toLowerCase().includes(search));
-  selected=new Set([...selected].filter(a=>visible.some(v=>v.alias===a)));
-  get("student-rows").innerHTML=visible.length?visible.map(a=>'<div class="feedback"><label><input type="checkbox" style="width:auto;min-width:20px" data-student="'+esc(a.alias)+'" '+(selected.has(a.alias)?'checked':'')+'> <b>'+esc(a.alias)+'</b> · '+(a.archived?'Archiviert':'Aktiv')+'</label><p>'+a.done+' bearbeitet (D: '+(a.de||0)+' / M: '+(a.math||0)+'), '+a.correct+' richtig</p><button class="secondary" data-reset="'+esc(a.alias)+'">PIN neu vergeben</button></div>').join(""):'<p>Keine passenden Konten.</p>';
-  panel.querySelectorAll("[data-student]").forEach(el=>el.onchange=()=>{el.checked?selected.add(el.dataset.student):selected.delete(el.dataset.student);sync()});
-  panel.querySelectorAll("[data-reset]").forEach(el=>el.onclick=()=>{if(!busy&&confirm("PIN für "+el.dataset.reset+" zurücksetzen?"))panel.dispatchEvent(new CustomEvent("studentpin",{detail:el.dataset.reset}))});
-  sync();
+// Spielwerkstatt – unabhängig von Aufgabenbank und Anmeldung.
+export const games=[
+ ['fehler','de','🔎','Der Fehlerdieb','Fehler entdecken und berichtigen.'],
+ ['wort','de','🔐','Das Wortschloss','Buchstaben in die richtige Reihenfolge bringen.'],
+ ['memory','de','🃏','Sprach-Memory','Passende Wortpaare aufdecken.'],
+ ['sort','de','🧰','Wortsortiermaschine','Wörter nach Wortarten sortieren.'],
+ ['fall','de','📖','Der geheime Kriminalfall','Hinweise lesen und logisch folgern.'],
+ ['nachricht','de','✉️','Die verschwundene Nachricht','Merken, verdecken und schreiben.'],
+ ['tresor','math','🔒','Der Zahlentresor','Mit Rechnungen den Code knacken.'],
+ ['domino','math','🁢','Rechendomino','Rechnungen an passende Ergebnisse anlegen.'],
+ ['form','math','🔷','Formenbaumeister','Spiegelbilder und Formen ergänzen.'],
+ ['labyrinth','math','🗺️','Rechenlabyrinth','Den richtigen Zahlenweg finden.'],
+ ['kombination','math','👕','Kombinationskammer','Alle Möglichkeiten finden.'],
+ ['daten','math','📊','Daten-Spürhund','Tabellen und Diagramme auswerten.']
+].map(([id,subject,icon,title,description])=>({id,subject,icon,title,description}));
+export const gameKey=(id,level)=>'spiel-'+id+'-'+level;
+export const gameKeys=new Set(games.flatMap(g=>[1,2,3,4].map(l=>gameKey(g.id,l))));
+const shuffle=(xs,r=Math.random)=>{let a=[...xs];for(let i=a.length-1;i>0;i--){let j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const pick=(xs,r)=>xs[Math.floor(r()*xs.length)];
+const words=[
+ ['Quelle','Qualle','Fuchs','Hexe','Schule','Dach','Pferd','Spur'],
+ ['Quark','Quatsch','Wachs','Büchse','Schatz','Kirche','Pflaume','Stift'],
+ ['Häuser','Mäuse','Bäume','Träume','Sträucher','Fächer','Läufer','Zäune'],
+ ['Fuchsbau','Quellwasser','Schlüssel','Wäschekorb','Pflanzentopf','Schneeflocke','Bücherregal','Frühstück']
+];
+const pairs=[
+ [['Hund','Hunde'],['Katze','Katzen'],['Baum','Bäume'],['Haus','Häuser'],['Kind','Kinder'],['Buch','Bücher'],['Ball','Bälle']],
+ [['Fuchs','Füchse'],['Maus','Mäuse'],['Schatz','Schätze'],['Wald','Wälder'],['Zahn','Zähne'],['Hand','Hände'],['Nacht','Nächte']],
+ [['laufen','Läufer'],['träumen','Traum'],['backen','Bäcker'],['fahren','Fahrer'],['schreiben','Schreiber'],['lesen','Leser'],['spielen','Spiel']],
+ [['Schloss','Schlösser'],['Boden','Böden'],['Vogel','Vögel'],['Garten','Gärten'],['kalt','Kälte'],['warm','Wärme'],['stark','Stärke']]
+];
+const sorts=[
+ ['Hund','laufen','rot','Baum','springen','klein'],
+ ['Schlüssel','leuchten','dunkel','Spur','suchen','schnell'],
+ ['Freude','entdecken','mutig','Angst','flüstern','leise'],
+ ['Geheimnis','verschwinden','geheim','Hoffnung','beobachten','vorsichtig']
+];
+const errors=[
+ [['Der','hund','läuft','zum','Teich.'],1,'Hund'],
+ [['Im','Wald','liegt','ein','schaz.'],4,'Schatz'],
+ [['Die','Mäuse','suchen','ihre','heuser.'],4,'Häuser.'],
+ [['Am','Morgen','packt','der','Detektiv','seinen','schlüsel','ein.'],6,'Schlüssel']
+];
+export function makeRound(id,l,r=Math.random){
+ if(!gameKeys.has(gameKey(id,l)))throw Error('Unbekanntes Spiel');
+ const int=(a,b)=>a+Math.floor(r()*(b-a+1));
+ const name=pick(['Mira','Toni','Nuri','Jona','Lina','Sam'],r);
+ const noun=pick(words[l-1],r);
+ const calc=()=>{let max=[20,50,100,100][l-1],a=int(l===4?40:5,max-2),b=int(1,max-a);if(l>=2&&r()<.5)return {q:(a+b)+' − '+b,a};return {q:a+' + '+b,a:a+b}};
+ const options=(a,others)=>shuffle([...new Set([String(a),...others.map(String)])],r);
+ switch(id){
+ case 'fehler':{
+ let [tokens,index,answer]=errors[l-1];
+ if(r()<.5){tokens=[name,'schreibt','das','Wort',noun.toLowerCase(), 'auf.'];index=4;answer=noun;}
+ return {kind:'error',prompt:'Tippe das falsche Wort an und schreibe es richtig.',tokens,index,answer:answer.replace(/\.$/,'')};}
+ case 'wort':return {kind:'letters',prompt:'Bringe die Buchstaben in die richtige Reihenfolge. Das Wort beginnt mit '+noun[0]+'.',letters:shuffle([...noun],r),answer:noun};
+ case 'memory':return {kind:'memory',prompt:'Decke zwei passende Karten auf.',pairs:shuffle(pairs[l-1],r).slice(0,l+2)};
+ case 'sort':return {kind:'sort',prompt:'Ordne jedes Wort seiner Wortart zu.',items:shuffle(sorts[l-1].map((w,i)=>({word:w,group:i%3})),r),groups:['Nomen','Verb','Adjektiv']};
+ case 'fall':{
+ const place=pick(['Bibliothek','Turnhalle','Werkstatt','Garten'],r),other=pick(['Keller','Flur','Musikraum'],r);
+ const key=pick(['Kompass','Schlüssel','Brief'],r);
+ let story=name+' sucht den Gegenstand mit der Aufschrift „'+key+'“. '+(l===1?'Auf dem Zettel steht: '+place+'.':l===2?'Beim Ort „'+other+'“ ist nur eine Lampe. Der Zettel führt zu diesem Ort: '+place+'.':l===3?'Ein Zeuge sagt, der Gegenstand sei nicht am Ort „'+other+'“. Auf einer Karte ist dieser Ort markiert: '+place+'.':'Auf der Karte sind '+other+' und '+place+' markiert. Am Ort „'+other+'“ wurde schon gesucht. Die zweite Spur wurde noch nicht geprüft.');
+ return {kind:'choice',prompt:'Wo sollte '+name+' als Nächstes suchen?',story,answer:place,options:options(place,[other,'Schulhof','Küche'])};}
+ case 'nachricht':return {kind:'copy',prompt:'Präge dir die Nachricht ein. Verdecke sie selbst.',answer:l===1?noun:l===2?name+' findet '+(noun==='Quark'?'Quark':'das Wort '+noun)+'.':l===3?'Auf dem Zettel steht: '+noun+'. '+name+' liest genau.':name+' liest die Nachricht mit dem Wort '+noun+' und schreibt sie sorgfältig ab.'};
+ case 'tresor':case 'labyrinth':{
+ let steps=Array.from({length:l+2},calc);
+ return {kind:'chain',prompt:id==='tresor'?'Öffne alle Schlösser.':'Wähle an jeder Kreuzung den richtigen Weg.',steps:steps.map(x=>({...x,options:options(x.a,[Math.max(0,x.a-1),Math.min(100,x.a+2),Math.min(100,x.a+5)])}))};}
+ case 'domino':{
+ let ps=[],used=new Set();for(let i=0;i<100&&ps.length<l+2;i++){let x=calc();if(!used.has(x.a)){used.add(x.a);ps.push(x)}}for(let a=2;ps.length<l+2;a++)if(!used.has(a)){used.add(a);ps.push({q:'1 + '+(a-1),a})}return {kind:'domino',prompt:'Lege das Ergebnis an die offene Rechnung.',steps:ps,options:shuffle(ps.map(x=>String(x.a)),r)};}
+ case 'form':{
+ let size=l+2, cells=Array.from({length:size},()=>Array.from({length:size},()=>r()<.42));
+ if(!cells.flat().some(Boolean))cells[0][0]=true;
+ return {kind:'mirror',prompt:'Spiegele das Muster an der senkrechten Achse.',size,cells,answer:cells.map(row=>[...row].reverse())};}
+ case 'kombination':{
+ let a=shuffle(['Rot','Blau','Grün','Gelb','Orange','Lila'],r).slice(0,l===1?2:l===2?3:4),b=shuffle(['Mütze','Hut','Krone','Helm','Kappe'],r).slice(0,l<3?2:l===3?3:4);
+ return {kind:'combo',prompt:'Finde alle unterschiedlichen Kombinationen aus Farbe und Kopfbedeckung.',a,b,total:a.length*b.length};}
+ case 'daten':{
+ let labels=['Rot','Blau','Grün','Gelb'].slice(0,l===1?3:4),values=shuffle([int(1,5),int(6,10),int(11,15),int(16,20)],r).slice(0,labels.length);
+ let answer=l===1?labels[values.indexOf(Math.max(...values))]:l===2?String(values.reduce((a,b)=>a+b,0)):l===3?String(Math.max(...values)-Math.min(...values)):String(values[0]+values[1]-values[2]);
+ if(l===4&&+answer<0){values.sort((a,b)=>b-a);answer=String(values[0]+values[1]-values[2])}
+ return {kind:'data',prompt:l===1?'Welche Farbe hat die meisten Stimmen?':l===2?'Wie viele Stimmen gibt es insgesamt?':l===3?'Wie viele Stimmen mehr hat die häufigste als die seltenste Farbe?':'Wie viele Stimmen haben Rot und Blau zusammen mehr als Grün?',labels,values,answer};}
  }
- function sync(){
-  const subset=visible.filter(a=>selected.has(a.alias));
-  get("student-all").checked=visible.length>0&&subset.length===visible.length;
-  get("student-all").indeterminate=subset.length>0&&subset.length<visible.length;
-  get("student-count").textContent=subset.length+" ausgewählt · "+visible.length+" sichtbar";
-  panel.querySelectorAll("[data-manage]").forEach(btn=>{btn.disabled=busy||!subset.length||subset.length>60||(btn.dataset.manage==="archive"?subset.some(a=>a.archived):subset.some(a=>!a.archived))});
- }
- get("student-search").oninput=update;get("student-filter").onchange=()=>{selected.clear();update()};
- get("student-all").onchange=e=>{selected=new Set(e.target.checked?visible.map(a=>a.alias):[]);update()};
- panel.querySelectorAll("[data-manage]").forEach(btn=>btn.onclick=async()=>{
-  if(busy)return;
-  const operation=btn.dataset.manage,aliases=[...selected],word={archive:"ARCHIVIEREN",restore:"REAKTIVIEREN",delete:"LÖSCHEN"}[operation];
-  if(!aliases.length||aliases.length>60)return;
-  const names=aliases.join(", "), warning=operation==="delete"?"Alle PINs, Lernstände und Aufträge dieser Konten werden unwiderruflich gelöscht.":operation==="archive"?"Anmeldung wird gesperrt; Lernstände bleiben erhalten.":"Konten können sich wieder anmelden.";
-  if(!confirm(names+"\n"+warning))return;
-  if(operation==="delete"&&prompt("Zur Bestätigung LÖSCHEN eingeben:")!==word)return;
-  busy=true;sync();
-  try{await api("manageStudents",{operation,aliases,confirmation:word});await reload();const status=root.querySelector("#status");if(status)status.textContent=aliases.length+" Konto/Konten erfolgreich bearbeitet."}
-  catch(e){get("student-message").textContent=e.message;busy=false;sync()}
- });
- update();
 }
-async function teacher(){show('<section class="hero"><h1>Lehrkraftbüro</h1><p>Alias-Konten und Aufgaben verwalten.</p><button class="secondary" id="diagnostics">Datenbankverbindung prüfen</button><p id="diagnosticResult" aria-live="polite"></p></section><section class="card"><h2>Alias einzeln anlegen</h2><form id="account"><label>Alias<input name="alias" required></label><label>Vierstelliger PIN<input name="pin" required pattern="[0-9]{4}" type="password"></label><button>Speichern</button></form><p id="status"></p><h3>Aliasse gesammelt anlegen</h3><form id="bulk"><label>Ein Alias pro Zeile (maximal 60)<textarea name="aliases" required placeholder="Silberfuchs&#10;Leseluchs"></textarea></label><button>PINs automatisch erzeugen</button></form><div id="credentials" aria-live="polite"></div><div id="list"></div></section><section class="card"><h2>Aufgaben ergänzen</h2><form id="newtask"><label>Lernwelt<select name="world">'+worlds.map(w=>'<option value="'+w.id+'">'+esc(w.name)+'</option>').join("")+'</select></label><label>Level<input name="level" type="number" min="1" max="99" required></label><label>Aufgabe<input name="q" required></label><label>Text<textarea name="s"></textarea></label><label>Musterlösung<textarea name="a" required></textarea></label><label>Hinweis<input name="h" required></label><label>Aufgabentyp<select name="type"><option value="text">Korrektur</option><option value="open">Offene Aufgabe</option><option value="copy">Abschreiben</option></select></label><button>Aufgabe ergänzen</button></form><button id="export">Aufgaben exportieren</button><label>Zusatzaufgaben als JSON importieren<input id="import" type="file" accept="application/json"></label><p id="taskstatus"></p><div id="customlist"></div></section><button id="logout">Abmelden</button>');root.querySelector("#diagnostics").onclick=async()=>{let el=root.querySelector("#diagnosticResult");try{let d=await api("diagnostics");el.textContent=d.restrictedRole&&!d.otherTableAccess&&d.wordTables>=5?"Verbindung erfolgreich: eingeschränkter Benutzer, Wortdetektive-Tabellen, keine erkannten Rechte auf anderen öffentlichen Tabellen.":"Achtung: Datenbankrechte überprüfen. Noch keine echten Schülerdaten anlegen."}catch(e){el.textContent=e.message}};let load=async()=>{try{let r=await api("list");custom=r.custom;root.querySelector("#customlist").innerHTML="<h3>Eigene Aufgaben bearbeiten</h3>"+custom.map(t=>'<button class="secondary" data-edit="'+esc(t.id)+'">'+esc(t.q)+'</button>').join("");root.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{let t=custom.find(x=>x.id===b.dataset.edit),f=root.querySelector("#newtask");for(let k of ["world","level","q","s","a","h","type"])f.elements[k].value=t[k];f.dataset.edit=t.id;f.querySelector("button").textContent="Änderung speichern";f.scrollIntoView({behavior:"smooth"})});renderStudentManagement(r.accounts,load);root.querySelector("#list").insertAdjacentHTML("beforeend",'<h3>Individuelle Aufträge & Kompetenzprofil</h3><form id="assign"><label>Alias<select name="alias">'+r.accounts.filter(a=>!a.archived).map(a=>'<option>'+esc(a.alias)+'</option>').join("")+'</select></label><label>Aufgabe<select name="id">'+all().map(t=>'<option value="'+esc(t.id)+'">'+esc(t.world+" · "+t.q.slice(0,90))+'</option>').join("")+'</select></label><button>Zuweisen</button></form><div id="profiles">'+r.accounts.map(a=>'<details><summary>'+esc(a.alias)+'</summary>'+worlds.map(w=>{let v=a.profile?.[w.id]||{};return '<p>'+esc(w.name)+': '+(v.done||0)+' bearbeitet, '+(v.correct||0)+' richtig</p>'}).join("")+'</details>').join("")+'</div>');root.querySelector("#assign").onsubmit=async e=>{e.preventDefault();try{await api("assign",Object.fromEntries(new FormData(e.target)));root.querySelector("#status").textContent="Auftrag zugewiesen"}catch(e){root.querySelector("#status").textContent=e.message}};root.querySelector("#student-management").addEventListener("studentpin",async e=>{try{let r=await api("resetpin",{alias:e.detail});showPins([r],[]);load()}catch(e){root.querySelector("#status").textContent=e.message}})}catch(e){root.querySelector("#status").textContent=e.message}};function showPins(created,existing){let el=root.querySelector("#credentials");el.innerHTML='<div class="feedback"><b>Neue PINs – einmalig anzeigen, sicher aufbewahren</b><p>'+created.map(a=>esc(a.alias)+' · '+esc(a.pin)).join('<br>')+'</p>'+(existing.length?'<p>Bereits vorhanden (unverändert): '+existing.map(esc).join(', ')+'</p>':'')+'<button id="pinprint">Ausweise drucken</button><button class="secondary" id="pinhide">PINs ausblenden</button></div>';el.querySelector('#pinprint').onclick=()=>{document.body.classList.add("print-pins");window.print();document.body.classList.remove("print-pins")};el.querySelector('#pinhide').onclick=()=>el.innerHTML=''}root.querySelector("#bulk").onsubmit=async e=>{e.preventDefault();let aliases=new FormData(e.target).get("aliases").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);try{let r=await api("bulk",{aliases});showPins(r.created,r.existing);e.target.reset();load()}catch(e){root.querySelector("#status").textContent=e.message}};load();root.querySelector("#account").onsubmit=async e=>{e.preventDefault();try{await api("account",Object.fromEntries(new FormData(e.target)));root.querySelector("#status").textContent="Gespeichert";e.target.reset();load()}catch(e){root.querySelector("#status").textContent=e.message}};root.querySelector("#newtask").onsubmit=async e=>{e.preventDefault();try{let task=Object.fromEntries(new FormData(e.target));task.level=+task.level;await api(e.target.dataset.edit?"edittask":"addtask",{task,id:e.target.dataset.edit});root.querySelector("#taskstatus").textContent="Aufgabe gespeichert";delete e.target.dataset.edit;e.target.querySelector("button").textContent="Aufgabe ergänzen";e.target.reset();load()}catch(e){root.querySelector("#taskstatus").textContent=e.message}};root.querySelector("#export").onclick=()=>{let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(custom,null,2)],{type:"application/json"}));a.download="zusatzaufgaben.json";a.click();URL.revokeObjectURL(a.href)};root.querySelector("#import").onchange=async e=>{try{let data=JSON.parse(await e.target.files[0].text());await api("import",{tasks:data});root.querySelector("#taskstatus").textContent="Importiert";load()}catch(e){root.querySelector("#taskstatus").textContent=e.message}};root.querySelector("#logout").onclick=logout}
-document.querySelector("#home").onclick=home;login();api("session").then(r=>{if(user)return;user=r.user;progress=r.progress||{};custom=r.custom||[];assignments=r.assignments||[];online=true;home()}).catch(()=>{});
+const el=(tag,text,props={})=>Object.assign(document.createElement(tag),text==null?props:{textContent:text,...props});
+const button=(text,fn)=>el('button',text,{type:'button',onclick:fn});
+const same=(a,b)=>a.trim().replace(/\s+/g,' ')===b.trim().replace(/\s+/g,' ');
+export function openGames(host,subject,progress,save,back){
+ const visible=games.filter(g=>g.subject===subject);
+ const menu=()=>{
+ host.replaceChildren();
+ const heading=el('section',null,{className:'hero'});
+ heading.append(el('div','Spielwerkstatt',{className:'tag'}),el('h1','🎮 Spiele'),el('p','Entdecke die Lernspiele – ganz ohne Zeitdruck.'));
+ host.append(heading);
+ const grid=el('div',null,{className:'grid'});
+ for(const g of visible){
+ const card=el('article',null,{className:'card'});
+ card.append(el('div',g.icon,{className:'icon'}),el('h2',g.title),el('p',g.description));
+ let levels=[1,2,3,4];
+ let recommended=levels.find(l=>!progress[gameKey(g.id,l)]?.correct)||4;
+ for(const l of levels){let p=progress[gameKey(g.id,l)];card.append(button('Level '+l+((p?.badge||p?.correct)?' ⭐':'')+(l===recommended?' · Tipp':''),()=>play(g,l)))}
+ grid.append(card);
+ }
+ host.append(grid,button('Zur Lernübersicht',back));
+ };
+ function play(g,l){
+ const round=makeRound(g.id,l);
+ host.replaceChildren();
+ const section=el('section',null,{className:'card'});
+ const status=el('p','',{className:'feedback'});status.setAttribute('aria-live','polite');
+ const panel=el('div'); const controls=el('div');
+ section.append(el('div',g.icon+' Level '+l,{className:'badge'}),el('h2',g.title),el('p',round.prompt),panel,status,controls);
+ host.append(section,button('Zur Spielauswahl',menu),button('Zur Lernübersicht',back));
+ let mistakes=0,finished=false,saving=false;
+ const say=t=>status.textContent=t;
+ const wrong=t=>{mistakes++;say(t||'Noch nicht ganz. Probiere es erneut!')};
+ const finish=()=>{
+ if(finished)return;finished=true;
+ panel.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=true);
+ say(mistakes?'Fall gelöst! Du bist drangeblieben.':'⭐ Fantastisch! Alle Spuren richtig gelöst.');
+ const store=button('Ergebnis speichern',async()=>{
+ if(saving)return;saving=true;store.disabled=true;
+ try{await save(gameKey(g.id,l),{done:true,correct:mistakes===0,hints:Math.min(100,mistakes)});if(!host.contains(section))return;say('🏅 Runde gespeichert! '+(mistakes?'Weiter so!':'Detektivstern verdient!'));controls.replaceChildren(button('Neue Runde',()=>play(g,l)),button('Zur Spielauswahl',menu))}
+ catch(e){if(host.contains(section)){say('Nicht gespeichert: '+e.message);store.disabled=false;saving=false}}
+ });
+ controls.replaceChildren(store);
+ };
+ const answerBox=(answer,container=panel,numeric=false)=>{
+ const label=el('label','Deine Lösung');const input=el('input',null,{autocomplete:'off'});input.style.maxWidth=numeric?'8ch':'28rem';if(numeric)input.inputMode='numeric';
+ label.append(input);container.append(label,button('Prüfen',()=>{if(same(input.value,String(answer)))finish();else wrong('Vergleiche genau und versuche es erneut.')}));
+ };
+ const choose=(options,answer,container=panel,onRight=finish)=>options.forEach(o=>container.append(button(o,()=>{if(String(o)===String(answer))onRight();else wrong()})));
+ switch(round.kind){
+ case 'error':{
+ const correction=el('div');round.tokens.forEach((w,i)=>panel.append(button(w,()=>{if(i!==round.index){wrong('Dieses Wort ist richtig. Suche weiter.');return}say('Fehler entdeckt! Jetzt berichtigen.');correction.replaceChildren();answerBox(round.answer,correction)})));panel.append(correction);break;}
+ case 'letters':{
+ const picked=[];const output=el('p','');const tiles=el('div');const update=()=>output.textContent=picked.map(i=>round.letters[i]).join('');
+ let buttons=round.letters.map((c,i)=>button(c,()=>{picked.push(i);buttons[i].disabled=true;update()}));tiles.append(...buttons);
+ panel.append(output,tiles,button('Zurücksetzen',()=>{picked.length=0;buttons.forEach(b=>b.disabled=false);update()}),button('Prüfen',()=>same(output.textContent,round.answer)?finish():wrong()));break;}
+ case 'memory':{
+ const cards=shuffle(round.pairs.flatMap((p,i)=>p.map((word,side)=>({word,i,side}))));
+ const board=el('div',null,{className:'grid'});board.style.gridTemplateColumns='repeat(auto-fit,minmax(100px,1fr))';
+ let first=null,second=null,solved=0;
+ const bs=cards.map((c,i)=>button('❔ Karte '+(i+1),()=>{
+ if(second!==null||first===i)return;
+ bs[i].textContent=c.word;
+ if(first===null){first=i;return}second=i;
+ if(cards[first].i===c.i){bs[first].disabled=bs[i].disabled=true;first=second=null;solved++;say('Paar gefunden! '+solved+' / '+round.pairs.length);if(solved===round.pairs.length)finish()}
+ else{wrong('Kein Paar. Merke dir die Karten und decke sie wieder zu.');controls.replaceChildren(button('Karten verdecken',()=>{for(const k of [first,second])bs[k].textContent='❔ Karte '+(k+1);first=second=null;controls.replaceChildren()}))}
+ }));
+ board.append(...bs);panel.append(board);break;}
+ case 'sort':{
+ let i=0;const draw=()=>{panel.replaceChildren(el('h2',round.items[i].word));choose(round.groups,round.groups[round.items[i].group],panel,()=>{if(++i===round.items.length)finish();else{say('Richtig!');draw()}})};draw();break;}
+ case 'choice':panel.append(el('p',round.story,{className:'story'}));choose(round.options,round.answer);break;
+ case 'copy':{
+ const story=el('p',round.answer,{className:'story'});let covered=false;const area=el('div');const cover=button('Nachricht verdecken',()=>{covered=!covered;story.textContent=covered?'🔒 Nachricht verdeckt':round.answer;cover.textContent=covered?'Noch einmal ansehen':'Nachricht verdecken';area.replaceChildren();if(covered)answerBox(round.answer,area)});panel.append(story,cover,area);break;}
+ case 'chain':case 'domino':{
+ let i=0;let remaining=[...(round.options||[])],trail=[];const draw=()=>{
+ panel.replaceChildren(el('p',trail.length?'🔓 '+trail.join(' → '):'🚪 Start'),el('h2',round.steps[i].q+' = ?'));
+ choose(round.kind==='domino'?remaining:round.steps[i].options,round.steps[i].a,panel,()=>{let a=round.steps[i].a;trail.push(a);remaining=remaining.filter(x=>x!==String(a));if(++i===round.steps.length){panel.replaceChildren(el('h2','🔓 '+trail.join(' → ')));finish()}else{say('Spur gefunden!');draw()}})};
+ draw();break;}
+ case 'mirror':{
+ const selected=round.cells.map(row=>row.map(()=>false));
+ const board=el('div');board.style.cssText='display:grid;grid-template-columns:repeat('+2*round.size+',minmax(22px,40px));gap:2px;max-width:100%;overflow:auto';
+ const color=(b,on)=>{b.style.background=on?'#18545a':'#fff';b.style.color=on?'#fff':'#193b40'};
+ for(let y=0;y<round.size;y++){
+ for(let x=0;x<round.size;x++){let b=el('span',round.cells[y][x]?'■':'□');b.style.cssText='display:grid;place-items:center;aspect-ratio:1;border:1px solid #9baead';color(b,round.cells[y][x]);board.append(b)}
+ for(let x=0;x<round.size;x++){let b=button('□',()=>{selected[y][x]=!selected[y][x];b.textContent=selected[y][x]?'■':'□';b.setAttribute('aria-pressed',String(selected[y][x]));color(b,selected[y][x])});b.style.cssText='margin:0;padding:0;min-height:32px;border:1px solid #9baead;border-radius:2px;'+(x===0?'border-left:3px solid #ce8b29;':'');b.setAttribute('aria-label','Zeile '+(y+1)+', Spalte '+(x+1));b.setAttribute('aria-pressed','false');color(b,false);board.append(b)}
+ }panel.append(board,button('Spiegelbild prüfen',()=>JSON.stringify(selected)===JSON.stringify(round.answer)?finish():wrong('Achte auf den Abstand zur Spiegelachse.')));break;}
+ case 'combo':{
+ const list=el('p','0 / '+round.total+' Kombinationen');const a=el('select'),b=el('select');for(const x of round.a)a.append(el('option',x,{value:x}));for(const x of round.b)b.append(el('option',x,{value:x}));const la=el('label','Farbe'),lb=el('label','Kopfbedeckung');la.append(a);lb.append(b);const found=new Set();
+ panel.append(la,lb,button('Kombination hinzufügen',()=>{let k=a.value+' + '+b.value;if(found.has(k)){say('Diese Kombination hast du schon gefunden.');return}found.add(k);list.textContent=found.size+' / '+round.total+' · '+[...found].join(' · ');if(found.size===round.total)finish()}),list);break;}
+ case 'data':{
+ const table=el('table');for(let i=0;i<round.labels.length;i++){let tr=el('tr');const td=el('td',round.labels[i]),num=el('td',String(round.values[i]));const bar=el('div');bar.style.cssText='height:14px;background:#338775;border-radius:4px;width:'+round.values[i]*5+'%';num.append(bar);tr.append(td,num);table.append(tr)}panel.append(table);if(l===1)choose(round.labels,round.answer);else answerBox(round.answer,panel,true);break;}
+ }
+ }
+ menu();
+}
