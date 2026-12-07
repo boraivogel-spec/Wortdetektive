@@ -74,3 +74,4 @@ erfolgreich. 165 eindeutige Aufgaben-IDs geprüft. Keine Live-Verbindung zu
 Supabase, kein realer Netlify-Build und kein vollständiger Browser-Test
 der neuen Oberfläche durchgeführt. Die produktive Rechteprüfung und
 geräteübergreifende Speicherung müssen nach deinem Deploy bestätigt werden.
+Serverkonfiguration aktualisiert.
