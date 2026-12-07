@@ -1,6 +1,6 @@
-
 import pg from 'pg';
-import {createHandler} from '../handler.mjs';
+import { X509Certificate } from 'node:crypto';
+import { createHandler } from '../handler.mjs';
 
 let db = null;
 
@@ -10,11 +10,34 @@ const databaseCa = process.env.DATABASE_CA;
 
 if (databaseUrl && databaseCa) {
     try {
-        let url = new URL(databaseUrl);
+        const url = new URL(databaseUrl);
 
-        for (let k of ['sslmode','sslcert','sslkey','sslrootcert','ssl']) {
+        for (const k of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'ssl']) {
             url.searchParams.delete(k);
         }
+
+        const certificates = databaseCa.match(
+            /-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/g
+        );
+
+        if (!certificates) {
+            throw new Error('Zertifikat fehlt oder ist unvollständig');
+        }
+
+        const ca = certificates.map(cert => {
+            const body = cert
+                .replace('-----BEGIN CERTIFICATE-----', '')
+                .replace('-----END CERTIFICATE-----', '')
+                .replace(/\\n/g, '')
+                .replace(/\s/g, '');
+
+            const pem = '-----BEGIN CERTIFICATE-----\n'
+                + body.match(/.{1,64}/g).join('\n')
+                + '\n-----END CERTIFICATE-----\n';
+
+            new X509Certificate(pem);
+            return pem;
+        });
 
         db = new pg.Pool({
             connectionString: url.toString(),
@@ -23,22 +46,15 @@ if (databaseUrl && databaseCa) {
             statement_timeout: 8000,
             ssl: {
                 rejectUnauthorized: true,
-                ca: databaseCa.replace(/\\n/g, '\n').trim()
+                ca
             }
         });
-    } catch {
-        console.error('Datenbank-Konfiguration ungültig');
+
+        console.log('Zertifikat erfolgreich eingelesen');
+
+    } catch (e) {
+        console.error('Datenbank-Konfiguration:', e.message);
     }
 }
 
-export default async (req, context) => {
-    console.log('WORTDETEKTIVE DIAGNOSE', {
-        databaseUrlVorhanden: Boolean(databaseUrl),
-        datenbankInitialisiert: Boolean(db),
-        zertifikatVorhanden: Boolean(databaseCa),
-        adminPasswortVorhanden: Boolean(adminPassword),
-        adminPasswortLangGenug: Boolean(adminPassword && adminPassword.length >= 14)
-    });
-
-    return createHandler(db, adminPassword)(req, context);
-};
+export default createHandler(db, adminPassword);
