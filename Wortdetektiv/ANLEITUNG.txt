@@ -75,3 +75,4 @@ Supabase, kein realer Netlify-Build und kein vollständiger Browser-Test
 der neuen Oberfläche durchgeführt. Die produktive Rechteprüfung und
 geräteübergreifende Speicherung müssen nach deinem Deploy bestätigt werden.
 Serverkonfiguration aktualisiert.
+Lehrkraft-Konfiguration aktualisiert.
