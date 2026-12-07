@@ -1,3 +1,4 @@
+import {gameKeys} from '../public/games.mjs';
 import catalog from './catalog.mjs';
 const byId=new Map(catalog.map(t=>[t.id,t]));
 import {randomBytes,randomInt,scryptSync,timingSafeEqual,createHash} from 'node:crypto';
@@ -42,11 +43,12 @@ if(!session)return out(401,{error:'Bitte anmelden'});
 if(b.action==='session'){let progress=session.admin?{}:Object.fromEntries((await q('SELECT task,item FROM public.wd_progress WHERE alias=$1',[session.alias])).rows.map(x=>[x.task,x.item]));return out(200,{user:{alias:session.alias,admin:session.admin},progress,custom:await getCustom(),assignments:session.admin?[]:await getAssignments(session.alias)})}
 if(b.action==='logout'){await q('DELETE FROM public.wd_sessions WHERE token=$1',[digest(token)]);return out(200,{},cookie('',0))}
 if(b.action==='save'&&!session.admin){
-let t=byId.get(b.id)||(await getCustom()).find(t=>t.id===b.id);
+let t=gameKeys.has(b.id)||byId.get(b.id)||(await getCustom()).find(t=>t.id===b.id);
 if(!t||!b.item||b.item.done!==true||![true,false,null].includes(b.item.correct)||!Number.isInteger(b.item.hints)||b.item.hints<0||b.item.hints>100)return out(400,{error:'Ungültiger Spielstand'});
 let old=(await q('SELECT task,item FROM public.wd_progress WHERE alias=$1',[session.alias])).rows.find(x=>x.task===b.id)?.item||{};
 let streak=b.item.correct===true?(old.streak||0)+1:0;
 let item={done:true,correct:b.item.correct,hints:b.item.hints,streak,attempts:(old.attempts||0)+1,due:new Date(Date.now()+([1,3,7,14,30][Math.min(4,Math.max(0,streak-1))])*86400000).toISOString()};
+if(gameKeys.has(b.id))item.badge=old.badge===true||item.correct===true;
 await q('INSERT INTO public.wd_progress VALUES($1,$2,$3) ON CONFLICT(alias,task) DO UPDATE SET item=excluded.item',[session.alias,b.id,item]);return out(200,{item})}
 if(!session.admin)return out(403,{error:'Nur Lehrkraft'});
 if(b.action==='manageStudents'){
@@ -86,10 +88,11 @@ let pin=String(randomInt(0,10000)).padStart(4,'0');let r=await q('UPDATE public.
 if(b.action==='account'){if(!validAlias(b.alias)||b.alias.toLowerCase()==='lehrkraft'||!/^\d{4}$/.test(b.pin))return out(400,{error:'Ungültiger Alias oder PIN'});let r=await q('INSERT INTO public.wd_accounts(alias,hash) VALUES($1,$2) ON CONFLICT(alias) DO NOTHING RETURNING alias',[b.alias,hash(b.pin)]);return r.rowCount?out(200,{}):out(409,{error:'Alias existiert bereits. Nutze PIN zurücksetzen.'})}
 if(b.action==='diagnostics'){let role=(await q('SELECT current_user AS role')).rows[0]?.role;let tables=(await q("SELECT tablename,has_table_privilege(current_user,format('%I.%I',schemaname,tablename),'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS access FROM pg_tables WHERE schemaname='public'")).rows;return out(200,{restrictedRole:role==='wortdetektive_app',otherTableAccess:tables.some(t=>!t.tablename.startsWith('wd_')&&t.access),wordTables:tables.filter(t=>t.tablename.startsWith('wd_')&&t.access).length})}
 if(b.action==='assign'){if(!validAlias(b.alias)||!(byId.has(b.id)||(await getCustom()).some(t=>t.id===b.id)))return out(400,{error:'Ungültiger Auftrag'});if(!(await q('SELECT * FROM public.wd_accounts WHERE alias=$1 AND archived=false FOR UPDATE',[b.alias])).rows.length)return out(404,{error:'Alias nicht gefunden'});await q('INSERT INTO public.wd_assignments(alias,task) VALUES($1,$2) ON CONFLICT DO NOTHING',[b.alias,b.id]);return out(200,{})}
-if(b.action==='list'){let accounts=(await q("SELECT a.alias,a.archived,count(p.task)::int AS done,count(*) FILTER(WHERE p.item->>'correct'='true')::int AS correct FROM public.wd_accounts a LEFT JOIN public.wd_progress p ON a.alias=p.alias GROUP BY a.alias,a.archived ORDER BY a.alias")).rows;let custom=await getCustom(), map=new Map([...catalog,...custom].map(t=>[t.id,t]));for(let a of accounts){a.de=0;a.math=0;a.profile={};for(let p of (await q('SELECT task,item FROM public.wd_progress WHERE alias=$1',[a.alias])).rows){let t=map.get(p.task);if(!t)continue;a[t.world.startsWith('mat-')?'math':'de']++;let x=a.profile[t.world]||={done:0,correct:0};x.done++;if(p.item.correct===true)x.correct++}}return out(200,{accounts,custom})}
+if(b.action==='list'){let accounts=(await q("SELECT a.alias,a.archived,count(p.task)::int AS done,count(*) FILTER(WHERE p.item->>'correct'='true')::int AS correct FROM public.wd_accounts a LEFT JOIN public.wd_progress p ON a.alias=p.alias GROUP BY a.alias,a.archived ORDER BY a.alias")).rows;let custom=await getCustom(), map=new Map([...catalog,...custom].map(t=>[t.id,t]));for(let a of accounts){a.de=0;a.math=0;a.profile={};a.games={};for(let p of (await q('SELECT task,item FROM public.wd_progress WHERE alias=$1',[a.alias])).rows){if(gameKeys.has(p.task)){a.games[p.task]=p.item;a.done--;if(p.item.correct===true)a.correct--;continue}let t=map.get(p.task);if(!t)continue;a[t.world.startsWith('mat-')?'math':'de']++;let x=a.profile[t.world]||={done:0,correct:0};x.done++;if(p.item.correct===true)x.correct++}}return out(200,{accounts,custom})}
 if(b.action==='edittask'){if(!/^custom-[a-f0-9]{24}$/.test(b.id)||!validTask(b.task))return out(400,{error:'Ungültige Aufgabe'});let t=b.task;let r=await q('UPDATE public.wd_tasks SET task=$2 WHERE id=$1 RETURNING id',[b.id,{id:b.id,world:t.world,level:t.level,q:t.q,a:t.a,s:t.s,h:t.h,type:t.type}]);return r.rowCount?out(200,{}):out(404,{error:'Aufgabe nicht gefunden'})}
 if(b.action==='addtask'||b.action==='import'){let list=b.action==='addtask'?[b.task]:b.tasks;if(!Array.isArray(list)||list.length>200||!list.every(validTask))return out(400,{error:'Ungültige Aufgabendaten'});for(let t of list){let id='custom-'+randomBytes(12).toString('hex');await q('INSERT INTO public.wd_tasks VALUES($1,$2)',[id,{id,world:t.world,level:t.level,q:t.q,a:t.a,s:t.s,h:t.h,type:t.type}])}return out(200,{})}
 return out(400,{error:'Unbekannte Aktion'});
 })();await client.query('COMMIT');return result;
 }catch(e){if(client)try{await client.query('ROLLBACK')}catch{}console.error('API error',e.code||e.name);return out(500,{error:'Serverfehler. Bitte später erneut versuchen.'})}finally{client?.release()}
 };
+

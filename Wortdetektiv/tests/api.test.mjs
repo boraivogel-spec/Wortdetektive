@@ -116,3 +116,23 @@ test('protected student lifecycle, deletion and rollback',async()=>{
  assert.equal((await call('session',{},other.cookie)).status,200);
  assert.equal((await call('session',{},admin.cookie)).status,200);
 });
+
+test('game progress remains private and separate and is deleted with the account',async()=>{
+ const admin=await call('login',{alias:'Lehrkraft',pin:'Test-Only-Password-123456'});
+ const bulk=await call('bulk',{aliases:['Spieletest','Spielnachbar']},admin.cookie);
+ const [a,b]=bulk.data.created;
+ const child=await call('login',a),other=await call('login',b);
+ const item={done:true,correct:true,hints:0};
+ const id='spiel-wort-4';
+ assert.equal((await call('save',{id,item})).status,401);
+ assert.equal((await call('save',{id:'spiel-wort-5',item},child.cookie)).status,400);
+ assert.equal((await call('save',{id,item,alias:b.alias},child.cookie)).status,200);
+ assert.equal((await call('save',{id,item},child.cookie)).data.item.attempts,2);
+ assert.equal((await call('session',{},child.cookie)).data.progress[id].attempts,2);
+ assert.equal((await call('session',{},other.cookie)).data.progress[id],undefined);
+ assert.equal((await call('list',{},admin.cookie)).data.accounts.find(x=>x.alias===a.alias).games[id].correct,true);
+ assert.equal((await call('manageStudents',{operation:'archive',aliases:[a.alias],confirmation:'ARCHIVIEREN'},admin.cookie)).status,200);
+ assert.equal((await call('save',{id,item},child.cookie)).status,401);
+ assert.equal((await call('manageStudents',{operation:'delete',aliases:[a.alias],confirmation:'LÖSCHEN'},admin.cookie)).status,200);
+ assert.equal(progress.has(a.alias+'|'+id),false);
+});
