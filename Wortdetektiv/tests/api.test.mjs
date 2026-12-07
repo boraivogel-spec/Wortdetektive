@@ -4,19 +4,33 @@ import {createHandler} from '../netlify/handler.mjs';
 const assigned=new Map();
 const accounts=new Map(), sessions=new Map(), limits=new Map(), progress=new Map(), tasks=new Map();
 const rows=(rows=[])=>({rows,rowCount:rows.length});
-const db={async query(sql,p=[]){
+let failDelete=false;
+const maps=[accounts,sessions,limits,progress,tasks,assigned];
+const db={async connect(){
+ let snapshot;
+ return {release(){},async query(sql,p=[]){
+  if(sql==='BEGIN'){snapshot=maps.map(m=>structuredClone(m));return rows()}
+  if(sql==='COMMIT')return rows();
+  if(sql==='ROLLBACK'){maps.forEach((m,i)=>{m.clear();for(const [k,v] of snapshot[i])m.set(k,v)});return rows()}
+  return db.query(sql,p);
+ }};
+},async query(sql,p=[]){
  const [a,b,c]=p; const s=sql.replaceAll('public.','');
  if(s.startsWith('INSERT INTO wd_limits')){const attempts=(limits.get(a)||0)+1;limits.set(a,attempts);return rows([{attempts}])}
- if(s.startsWith('DELETE FROM wd_limits')){limits.delete(a);return rows()}
- if(s.startsWith('SELECT * FROM wd_accounts'))return rows(accounts.has(a)?[accounts.get(a)]:[]);
- if(s.startsWith('INSERT INTO wd_accounts')){if(accounts.has(a))return rows();accounts.set(a,{alias:a,hash:b,failures:0});return rows([{alias:a}])}
- if(s.startsWith('UPDATE wd_accounts SET hash')){if(!accounts.has(a))return rows();accounts.set(a,{alias:a,hash:b,failures:0});return rows([{alias:a}])}
+ if(s.startsWith('DELETE FROM wd_limits')){if(!s.includes('NOT EXISTS')||![...accounts.keys()].some(k=>k.toLowerCase()===b.toLowerCase()))limits.delete(a);return rows()}
+ if(s.startsWith('SELECT * FROM wd_accounts'))return rows(accounts.has(a)&&(!s.includes('archived=false')||!accounts.get(a).archived)?[accounts.get(a)]:[]);
+ if(s.startsWith('INSERT INTO wd_accounts')){if(accounts.has(a))return rows();accounts.set(a,{alias:a,hash:b,failures:0,archived:false});return rows([{alias:a}])}
+ if(s.startsWith('UPDATE wd_accounts SET hash')){if(!accounts.has(a))return rows();accounts.set(a,{...accounts.get(a),hash:b,failures:0});return rows([{alias:a}])}
+ if(s.startsWith('UPDATE wd_accounts SET archived')){accounts.get(a).archived=b;return rows()}
+ if(s.startsWith('DELETE FROM wd_assignments')){assigned.delete(a);return rows()}
+ if(s.startsWith('DELETE FROM wd_progress')){if(failDelete)throw Error('Simulated failure');for(const k of progress.keys())if(k.startsWith(a+'|'))progress.delete(k);return rows()}
+ if(s.startsWith('DELETE FROM wd_accounts')){accounts.delete(a);return rows()}
  if(s.startsWith('UPDATE wd_accounts SET failures=0')){accounts.get(a).failures=0;return rows()}
  if(s.startsWith('UPDATE wd_accounts SET failures=')){accounts.get(a).failures++;return rows()}
  if(s.startsWith('INSERT INTO wd_sessions')){sessions.set(a,{alias:b,admin:c});return rows()}
  if(s.startsWith('SELECT * FROM wd_sessions'))return rows(sessions.has(a)?[sessions.get(a)]:[]);
  if(s.startsWith('DELETE FROM wd_sessions WHERE token')){sessions.delete(a);return rows()}
- if(s.startsWith('DELETE FROM wd_sessions WHERE alias')){for(const [k,v] of sessions)if(v.alias===a)sessions.delete(k);return rows()}
+ if(s.startsWith('DELETE FROM wd_sessions WHERE alias')){for(const [k,v] of sessions)if(v.alias===a&&(!s.includes('admin=false')||!v.admin))sessions.delete(k);return rows()}
  if(s.startsWith('SELECT task FROM wd_assignments'))return rows((assigned.get(a)||[]).map(task=>({task})));
  if(s.startsWith('INSERT INTO wd_assignments')){assigned.set(a,[...(assigned.get(a)||[]),b]);return rows()}
  if(s.startsWith('SELECT task,item FROM wd_progress'))return rows([...progress].filter(([k])=>k.startsWith(a+'|')).map(([k,item])=>({task:k.split('|')[1],item})))
@@ -24,7 +38,7 @@ const db={async query(sql,p=[]){
  if(s.startsWith('SELECT task FROM wd_tasks'))return rows([...tasks.values()].map(task=>({task})));
  if(s.startsWith('INSERT INTO wd_tasks')){tasks.set(a,b);return rows()}
  if(s.startsWith('UPDATE wd_tasks')){if(!tasks.has(a))return rows();tasks.set(a,b);return rows([{id:a}])}
- if(s.startsWith('SELECT a.alias'))return rows([...accounts.values()].map(x=>({alias:x.alias,done:0,correct:0})));
+ if(s.startsWith('SELECT a.alias'))return rows([...accounts.values()].map(x=>({alias:x.alias,archived:x.archived,done:0,correct:0})));
  throw Error('Unexpected SQL '+s)
 }};
 const handler=createHandler(db,'Test-Only-Password-123456');
@@ -63,4 +77,42 @@ test('authenticated workflows with simulated database',async()=>{
  assert.equal((await call('session',{},other.cookie)).status,401);
  for(let i=0;i<5;i++)assert.equal((await call('login',{alias:'Unbekannt',pin:'0000'},'',undefined,'ip'+i)).status,401);
  assert.equal((await call('login',{alias:'Unbekannt',pin:'0000'},'',undefined,'newip')).status,429);
+});
+
+test('protected student lifecycle, deletion and rollback',async()=>{
+ const admin=await call('login',{alias:'Lehrkraft',pin:'Test-Only-Password-123456'});
+ const bulk=await call('bulk',{aliases:['Testfuchs','Testluchs']},admin.cookie);
+ const [{alias,pin},{alias:otherAlias,pin:otherPin}]=bulk.data.created;
+ const child=await call('login',{alias,pin}), child2=await call('login',{alias,pin});
+ const other=await call('login',{alias:otherAlias,pin:otherPin});
+ const manage=(operation,aliases,confirmation,c=admin.cookie)=>call('manageStudents',{operation,aliases,confirmation},c);
+ assert.equal((await manage('archive',[alias],'ARCHIVIEREN',child.cookie)).status,403);
+ assert.equal((await manage('archive',[alias],'ARCHIVIEREN','')).status,401);
+ assert.equal((await manage('archive',[alias,'Lehrkraft'],'ARCHIVIEREN')).status,400);
+ assert.equal((await manage('delete',[alias],'LÖSCHEN')).status,409);
+ assert.equal((await manage('archive',[alias,'Fehlt'],'ARCHIVIEREN')).status,404);
+ assert.equal(accounts.get(alias).archived,false);
+ for(const id of ['gross-1-1','mat-add-1'])assert.equal((await call('save',{id,item:{done:true,correct:true,hints:0}},child.cookie)).status,200);
+ await call('assign',{alias,id:'mat-add-1'},admin.cookie);
+ const originalHash=accounts.get(alias).hash;
+ assert.equal((await manage('archive',[alias],'ARCHIVIEREN')).status,200);
+ assert.equal((await call('session',{},child.cookie)).status,401);
+ assert.equal((await call('save',{id:'gross-1-1',item:{done:true,correct:true,hints:0}},child2.cookie)).status,401);
+ assert.equal((await call('login',{alias,pin})).status,401);
+ assert.equal((await call('session',{},other.cookie)).status,200);
+ assert.equal((await call('list',{},admin.cookie)).data.accounts.find(a=>a.alias===alias).archived,true);
+ assert.equal((await manage('restore',[alias],'REAKTIVIEREN')).status,200);
+ const restored=await call('login',{alias,pin});
+ assert.equal(restored.status,200);assert.equal(accounts.get(alias).hash,originalHash);
+ assert.equal(Object.keys(restored.data.progress).length,2);assert.deepEqual(restored.data.assignments,['mat-add-1']);
+ assert.equal((await manage('archive',[alias],'ARCHIVIEREN')).status,200);
+ assert.equal((await manage('delete',[alias],'wrong')).status,400);
+ failDelete=true;assert.equal((await manage('delete',[alias],'LÖSCHEN')).status,500);failDelete=false;
+ assert.equal(accounts.has(alias),true);assert.deepEqual(assigned.get(alias),['mat-add-1']);
+ assert.equal((await manage('delete',[alias],'LÖSCHEN')).status,200);
+ assert.equal(accounts.has(alias),false);assert.equal(assigned.has(alias),false);
+ assert.equal([...progress.keys()].some(k=>k.startsWith(alias+'|')),false);
+ assert.equal([...sessions.values()].some(v=>v.alias===alias),false);
+ assert.equal((await call('session',{},other.cookie)).status,200);
+ assert.equal((await call('session',{},admin.cookie)).status,200);
 });
