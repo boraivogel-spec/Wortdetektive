@@ -1,78 +1,91 @@
-DIE WORTDETEKTIVE – ONLINE-UPDATE
-================================
+DIE DETEKTIVAKADEMIE – Update für wortdetektive2
+Stand: 07.12.2026
 
-Deine bestehende App: https://wortdetektive2.netlify.app/
-Der QR-Code bleibt unverändert, sofern du dasselbe Netlify-Projekt aktualisierst.
-Die 165 Aufgaben und sechs Lernwelten sind erhalten.
+WICHTIG: Nicht als neue Website anlegen. Die bisherige URL und der QR-Code
+bleiben bei Veröffentlichung im selben Netlify-Projekt unverändert.
+Dieses Paket wurde NICHT veröffentlicht. Keine Zugangsdaten enthalten.
 
-WICHTIG: Dieses Paket enthält Serverfunktionen. NICHT einfach die HTML-Datei
-oder ZIP bei Netlify Drop hochladen. Das würde die Funktionen nicht zuverlässig
-bauen. Es gibt zwei Wege. Der empfohlene Weg ist über ein privates Git-Repository.
+1. SICHERUNG
+   Sichere zuerst die bisherige GitHub-Version (z.B. eigener Backup-Branch).
+   Sichere, soweit möglich, die fünf wd_-Tabellen in deinem Supabase-Projekt.
+   Keine Tabellen löschen, keine PINs zurücksetzen.
 
-WEG A – MIT GITHUB (ohne Terminal)
-1. ZIP entpacken. Die Datei netlify.toml muss im Wurzelordner liegen.
-2. In GitHub ein neues PRIVATES Repository anlegen (z. B. wortdetektive).
-   Die Inhalte des entpackten Ordners hochladen, nicht die ZIP-Datei.
-   Keine .env-Datei, keine Passwörter, keine Datenbank-URL hochladen.
-3. In Netlify das BESTEHENDE Projekt wortdetektive2 öffnen.
-   Project configuration > Developer settings > Continuous deployment
-   > Repository > Link repository (Bezeichnungen können variieren).
-   Das neue Repository auswählen. Kein neues Netlify-Projekt erstellen.
-4. Build-Einstellungen: Base directory leer, Publish directory public,
-   Functions directory netlify/functions. Build command kann leer bleiben.
-   Netlify installiert die Abhängigkeit pg und bündelt die Funktion.
-5. Die schon hinterlegten Variablen DATABASE_URL und ADMIN_PASSWORD müssen
-   auf dem bestehenden Projekt für Functions/Live app verfügbar sein.
-   ADMIN_PASSWORD muss mindestens 14 Zeichen lang sein.
-6. Deploy auslösen. In Deploys auf Published/Ready warten.
+2. EINMALIGE DATENBANK-ERWEITERUNG
+   Öffne das bestehende Supabase-Projekt, dann SQL Editor > New query.
+   Öffne die Datei MIGRATION.sql aus diesem ZIP mit einem Texteditor.
+   Kopiere den gesamten Inhalt in den SQL Editor und klicke Run.
+   Die Migration legt nur wd_assignments an und vergibt SELECT/INSERT an
+   wortdetektive_app. Alle vorhandenen fünf Tabellen sowie PIN-Hashes und
+   Fortschritte bleiben unverändert. Voraussetzung: vorhandene Tabellen
+   und der Benutzer wortdetektive_app existieren. Bei einem Fehler nicht
+   weiter veröffentlichen. Die alte schema.sql ist nur eine Referenz.
 
-WEG B – NETLIFY CLI (wenn Node.js und npm installiert sind)
-Terminal im entpackten Ordner öffnen:
-   npm install
-   npx netlify-cli login
-   npx netlify-cli link
-Das BESTEHENDE Projekt wortdetektive2 auswählen. .netlify ist in .gitignore.
-   npx netlify-cli deploy --prod --dir=public --functions=netlify/functions
-Das ist ein Produktionsdeploy. Bei einer Git-Verknüpfung kann ein späterer
-Git-Build den manuellen Deploy ersetzen.
+3. ZIP ENTPACKEN UND GITHUB AKTUALISIEREN
+   Das ZIP enthält direkt die Projektdateien, keinen weiteren Projektordner.
+   Öffne dein bestehendes Repository für wortdetektive2.
+   Lade die entpackten Dateien und Unterordner in dessen Stammverzeichnis
+   (public, netlify, tests, package.json, netlify.toml usw.). Bestehende
+   gleichnamige Dateien ersetzen, keinen neuen Unterordner anlegen.
+   GitHub: Add file > Upload files > wählen/ziehen > Commit changes.
+   Ist das Repository bereits mit Netlify verbunden, kann der Commit
+   automatisch veröffentlichen. Für einen Vorabtest einen separaten Branch
+   verwenden und erst nach Prüfung in den Produktionsbranch zusammenführen.
+   Kein Drag-and-drop der ZIP in Netlify Drop: serverseitige Funktionen
+   und npm-Abhängigkeiten benötigen einen Build.
 
-ERSTER TEST (nur fiktive Aliasse)
-1. Die bekannte URL öffnen und als Alias Lehrkraft anmelden.
-   Passwort: dein ADMIN_PASSWORD (nur bei Netlify hinterlegt).
-2. Auf "Datenbankverbindung prüfen" klicken.
-   Wenn eine Warnung oder ein Fehler erscheint, noch keine echten Aliasse anlegen.
-   Der Test prüft die aktuelle DB-Rolle und öffentliche Tabellenrechte, nicht
-   sämtliche denkbaren Rechte auf Funktionen, Views oder anderen Schemas.
-3. Im Feld "Aliasse gesammelt anlegen" Silberfuchs und Leseluchs jeweils in
-   einer eigenen Zeile eingeben. "PINs automatisch erzeugen" anklicken.
-   PINs werden einmalig angezeigt, können gedruckt werden und sind nicht
-   im Klartext in der Datenbank gespeichert. Bereits vorhandene Aliasse
-   werden übersprungen. "Neu" in der Tabelle setzt eine PIN ausdrücklich zurück.
-4. Abmelden. Als Silberfuchs mit dem neuen PIN anmelden, eine Aufgabe lösen
-   und speichern. Abmelden. Am zweiten Gerät mit dem gleichen Alias anmelden:
-   Der Spielstand muss erscheinen. Leseluchs muss einen getrennten Stand haben.
-5. Falsche PIN überprüfen; nach fünf Versuchen greift die Sperre.
-   Nach einem PIN-Wechsel müssen alte Sitzungen ungültig sein.
-6. Eigene Aufgabe in Level 4 ergänzen, bearbeiten und exportieren/importieren.
-7. Erst wenn diese Tests erfolgreich sind und die schulische Freigabe vorliegt,
-   echte Aliasse anlegen. Keine Klartexte oder Namen als Aufgabenantwort speichern.
+4. NETLIFY – BESTEHENDES PROJEKT
+   Öffne wortdetektive2. Falls noch nicht verbunden, wähle im Bereich
+   Repository „Connect an existing repository“ und das passende GitHub-Repo.
+   Build-Einstellungen: Base directory leer (Repo-Stamm), Publish directory
+   public, Functions directory netlify/functions; Build command: npm test.
+   Die Datei netlify.toml setzt diese Werte ebenfalls.
+   Bestehende DATABASE_URL und ADMIN_PASSWORD nicht ändern. Sie müssen
+   für Functions und den jeweiligen Deploy-Kontext verfügbar sein.
+   ADMIN_PASSWORD mindestens 14 Zeichen; nichts davon ins Repository laden.
+   Warte auf einen erfolgreichen Build. Bei Fehlern Deploy-Log prüfen.
 
-FEHLER
-- "Serverfunktion noch nicht verfügbar": Es wurde nur die statische Demo
-  veröffentlicht. Weg A/B verwenden.
-- "Server noch nicht eingerichtet": Variablen prüfen, erneut deployen.
-- "Serverfehler": Netlify Function Logs prüfen, ohne Zugangsdaten zu teilen.
-  Pooler-Adresse und technischen Benutzer wortdetektive_app prüfen.
-  TLS-Zertifikatprüfung ist aktiv. Nicht zur Fehlerbehebung deaktivieren.
-- Vergessene PIN: Lehrkraftübersicht > Neu. Fortschritt bleibt erhalten.
-- Ein vierstelliger PIN ist für ein spielerisches, pseudonymisiertes System
-  gedacht, nicht für sensible Daten. Zugriff auf SQL-Editor und Netlify schützen.
+5. FUNKTIONSPRÜFUNG MIT FIKTIVEN ALIASEN
+   Öffne dieselbe Website. Demo testen: beide Fächer, Training/Forschen,
+   Level, Geometrie und Wiederholung. Danach mit Lehrkraft und vorhandenem
+   Passwort anmelden. Datenbankverbindung prüfen.
+   Fiktiven Alias erstellen; auf zwei Geräten mit seinem PIN anmelden.
+   Deutsch und Mathe lösen, auf zweitem Gerät neu laden und Fortschritt
+   vergleichen. Auftrag zuweisen; Kind lädt neu und findet den Auftrag.
+   Falsche Antwort speichern und in Wiederholen prüfen. PIN zurücksetzen:
+   bisherige Sitzungen des Test-Alias müssen ungültig werden.
+   Erst nach erfolgreichem Test mit echten Alias-Konten weiterarbeiten.
+   Bei einem Problem den vorherigen Netlify-Deploy wiederherstellen.
+   Die additive Migration kann bestehen bleiben.
 
-TESTSTATUS
-Syntaxprüfungen und automatisierter API-Test mit simulierter Datenbank
-erfolgreich. 165 eindeutige Aufgaben-IDs geprüft. Keine Live-Verbindung zu
-Supabase, kein realer Netlify-Build und kein vollständiger Browser-Test
-der neuen Oberfläche durchgeführt. Die produktive Rechteprüfung und
-geräteübergreifende Speicherung müssen nach deinem Deploy bestätigt werden.
-Serverkonfiguration aktualisiert.
-Lehrkraft-Konfiguration aktualisiert.
+6. ERWEITERUNG
+   public/tasks.js ist unverändert und enthält die ursprünglichen 165 IDs.
+   public/academy.js erzeugt die fest definierten zusätzlichen Aufgaben.
+   Bei jeder Änderung der Aufgabenbasis: npm run catalog ausführen,
+   dann npm test. IDs nicht umbenennen, löschen oder für andere Aufgaben
+   wiederverwenden. Eigene Aufgaben lassen sich im Lehrkraftbüro importieren
+   und editieren; neue Levels werden aus den Aufgaben abgeleitet.
+   netlify/catalog.mjs ist die serverseitige ID-Liste.
+
+UMFANG / GRENZEN
+   165 Originalaufgaben + 180 Deutsch-Training + 240 Mathematik = 585.
+   Neue Mathematikaufgaben sind feste Instanzen von Aufgabenschablonen,
+   nicht 240 einzeln unabhängige Rätsel. Trainingsvarianten sind zusätzliche
+   unbewertete Übungen; die festen Aufgaben liefern den gespeicherten
+   Lernstand. Deutsch-Übungsserien werden neu zusammengestellt und
+   teilweise mit veränderten Namen erzeugt.
+   Gemeinsame Mathematik-Aufgabenbasis für Training und Forschen:
+   Training bietet kurze Serien plus Zusatzvarianten, Forschen ganze Levels.
+   Geometrie zeigt drehbare 2D-Skizzen, keine echten 3D-Modelle.
+   Kombinationen lassen sich markieren. Tabellen werden als Tabelle gezeigt.
+   Offene Antworten werden selbst kontrolliert; automatische Auswertung
+   basiert auf der im Browser erfassten Bewertung, kein Prüfungsmodus.
+   Empfehlungen sind einfache Fehler-/Fälligkeitspriorisierung, keine KI.
+   Wiederholungen: Fehler sofort; richtige Lösungen nach 1/3/7/14/30 Tagen.
+   Lehrkraftprofile zählen bearbeitete und richtig bewertete feste Aufgaben.
+   Zuweisungen betreffen einzelne feste Aufgaben, werden beim Login/Reload
+   geladen und gelten als erledigt, wenn die Aufgabe bearbeitet wurde.
+   Keine öffentliche Rangliste, keine Zeitlimits.
+   Live-Datenbank, Migration, GitHub-Verbindung und Netlify-Deployment nicht
+   überprüfbar; die Netlify-Abfrage wurde mit HTTP 429 abgewiesen.
+   Automatisierte Tests laufen gegen eine simulierte Datenbank.
+   Keine vollständige Browser- oder pädagogische Einzelabnahme.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHandler} from '../netlify/handler.mjs';
+const assigned=new Map();
 const accounts=new Map(), sessions=new Map(), limits=new Map(), progress=new Map(), tasks=new Map();
 const rows=(rows=[])=>({rows,rowCount:rows.length});
 const db={async query(sql,p=[]){
@@ -16,6 +17,8 @@ const db={async query(sql,p=[]){
  if(s.startsWith('SELECT * FROM wd_sessions'))return rows(sessions.has(a)?[sessions.get(a)]:[]);
  if(s.startsWith('DELETE FROM wd_sessions WHERE token')){sessions.delete(a);return rows()}
  if(s.startsWith('DELETE FROM wd_sessions WHERE alias')){for(const [k,v] of sessions)if(v.alias===a)sessions.delete(k);return rows()}
+ if(s.startsWith('SELECT task FROM wd_assignments'))return rows((assigned.get(a)||[]).map(task=>({task})));
+ if(s.startsWith('INSERT INTO wd_assignments')){assigned.set(a,[...(assigned.get(a)||[]),b]);return rows()}
  if(s.startsWith('SELECT task,item FROM wd_progress'))return rows([...progress].filter(([k])=>k.startsWith(a+'|')).map(([k,item])=>({task:k.split('|')[1],item})))
  if(s.startsWith('INSERT INTO wd_progress')){progress.set(a+'|'+b,c);return rows()}
  if(s.startsWith('SELECT task FROM wd_tasks'))return rows([...tasks.values()].map(task=>({task})));
@@ -42,7 +45,12 @@ test('authenticated workflows with simulated database',async()=>{
  assert.equal((await call('list',{},child.cookie)).status,403);
  assert.equal((await call('bulk',{aliases:['Hack']},child.cookie)).status,403);
  assert.equal((await call('save',{id:'gross-1-1',item:{done:true,correct:true,hints:0},alias:'Leseluchs'},child.cookie)).status,200);
- const second=await call('login',{alias:'Silberfuchs',pin},'',undefined,'2.2.2.2');assert.equal(second.data.progress['gross-1-1'].done,true);
+ assert.equal((await call('assign',{alias:'Silberfuchs',id:'mat-add-1'},child.cookie)).status,403);
+ assert.equal((await call('assign',{alias:'Silberfuchs',id:'mat-add-1'},admin.cookie)).status,200);
+ assert.equal((await call('save',{id:'mat-add-1',item:{done:true,correct:true,hints:0}},child.cookie)).status,200);
+ assert.equal((await call('save',{id:'train-laut-1',item:{done:true,correct:false,hints:1}},child.cookie)).status,200);
+ assert.equal((await call('save',{id:'mat-add-999',item:{done:true,correct:true,hints:0}},child.cookie)).status,400);
+ const second=await call('login',{alias:'Silberfuchs',pin},'',undefined,'2.2.2.2');assert.equal(second.data.progress['gross-1-1'].done,true);assert.equal(second.data.progress['mat-add-1'].correct,true);assert.deepEqual(second.data.assignments,['mat-add-1']);
  const other=await call('login',{alias:'Leseluchs',pin:bulk.data.created[1].pin});assert.deepEqual(other.data.progress,{});
  const task={world:'laut',level:4,q:'Test',a:'Test',s:'Test',h:'Test',type:'text'};
  assert.equal((await call('addtask',{task},admin.cookie)).status,200);
