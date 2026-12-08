@@ -38,7 +38,7 @@ const db={async connect(){
  if(s.startsWith('SELECT task FROM wd_tasks'))return rows([...tasks.values()].map(task=>({task})));
  if(s.startsWith('INSERT INTO wd_tasks')){tasks.set(a,b);return rows()}
  if(s.startsWith('UPDATE wd_tasks')){if(!tasks.has(a))return rows();tasks.set(a,b);return rows([{id:a}])}
- if(s.startsWith('SELECT a.alias'))return rows([...accounts.values()].map(x=>({alias:x.alias,archived:x.archived,done:0,correct:0})));
+ if(s.startsWith('SELECT a.alias'))return rows([...accounts.values()].map(x=>({alias:x.alias,archived:x.archived,done:[...progress.keys()].filter(k=>k.startsWith(x.alias+"|")).length,correct:[...progress].filter(([k,v])=>k.startsWith(x.alias+"|")&&v.correct===true).length})));
  throw Error('Unexpected SQL '+s)
 }};
 const handler=createHandler(db,'Test-Only-Password-123456');
@@ -131,6 +131,26 @@ test('game progress remains private and separate and is deleted with the account
  assert.equal((await call('session',{},child.cookie)).data.progress[id].attempts,2);
  assert.equal((await call('session',{},other.cookie)).data.progress[id],undefined);
  assert.equal((await call('list',{},admin.cookie)).data.accounts.find(x=>x.alias===a.alias).games[id].correct,true);
+ assert.equal((await call('manageStudents',{operation:'archive',aliases:[a.alias],confirmation:'ARCHIVIEREN'},admin.cookie)).status,200);
+ assert.equal((await call('save',{id,item},child.cookie)).status,401);
+ assert.equal((await call('manageStudents',{operation:'delete',aliases:[a.alias],confirmation:'LÖSCHEN'},admin.cookie)).status,200);
+ assert.equal(progress.has(a.alias+'|'+id),false);
+});
+
+test('basis cards: assignment, access isolation, separate progress and deletion',async()=>{
+ const admin=await call('login',{alias:'Lehrkraft',pin:'Test-Only-Password-123456'});
+ const bulk=await call('bulk',{aliases:['Basistest','Basisnachbar']},admin.cookie);
+ const [a,b]=bulk.data.created;
+ const child=await call('login',a),other=await call('login',b);
+ const id='basis-math-plus-1-1',item={done:true,correct:true,hints:1};
+ assert.equal((await call('assign',{alias:a.alias,id},child.cookie)).status,403);
+ assert.equal((await call('assign',{alias:a.alias,id},admin.cookie)).status,200);
+ assert.ok((await call('session',{},child.cookie)).data.assignments.includes(id));
+ assert.equal((await call('save',{id,item},child.cookie)).status,200);
+ assert.equal((await call('save',{id:'basis-math-plus-5-1',item},child.cookie)).status,400);
+ assert.equal((await call('session',{},other.cookie)).data.progress[id],undefined);
+ const profile=(await call('list',{},admin.cookie)).data.accounts.find(x=>x.alias===a.alias);
+ assert.equal(profile.basis[id].correct,true);assert.equal(profile.done,0);
  assert.equal((await call('manageStudents',{operation:'archive',aliases:[a.alias],confirmation:'ARCHIVIEREN'},admin.cookie)).status,200);
  assert.equal((await call('save',{id,item},child.cookie)).status,401);
  assert.equal((await call('manageStudents',{operation:'delete',aliases:[a.alias],confirmation:'LÖSCHEN'},admin.cookie)).status,200);
