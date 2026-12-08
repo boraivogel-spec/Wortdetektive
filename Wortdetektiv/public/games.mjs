@@ -17,11 +17,51 @@ export const gameKey=(id,level)=>'spiel-'+id+'-'+level;
 export const gameKeys=new Set(games.flatMap(g=>[1,2,3,4].map(l=>gameKey(g.id,l))));
 const shuffle=(xs,r=Math.random)=>{let a=[...xs];for(let i=a.length-1;i>0;i--){let j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const pick=(xs,r)=>xs[Math.floor(r()*xs.length)];
+// Vergleiche Inhalte, nicht die zufällige Anordnung von Antworten.
+export function startSignature(round){
+ switch(round.kind){
+ case 'error':return round.tokens[round.index].toLowerCase();
+ case 'letters':return round.answer;
+ case 'memory':return round.pairs.map(p=>p.join('|')).sort().join(';');
+ case 'sort':return round.items[0].word;
+ case 'choice':return round.story+'|'+round.answer;
+ case 'copy':return round.answer;
+ case 'chain':case 'domino':return round.steps[0].q;
+ case 'mirror':return JSON.stringify(round.cells);
+ case 'combo':return [...round.a].sort().join('|')+' / '+[...round.b].sort().join('|');
+ case 'data':return round.labels.join('|')+' / '+round.values.join('|');
+ }
+}
+const recentStarts=new Map();
+// Nur Spiel-ID, Stufe und Aufgabeninhalt; keine PINs oder Alias-Daten.
+export function nextRound(id,l,{rng=Math.random,storage=null,history=recentStarts}={}){
+ const key=gameKey(id,l),storageKey='wd-last-start-v1:'+key;
+ let previous=history.get(key);
+ try{previous=storage?.getItem(storageKey)||previous}catch{}
+ let round;
+ for(let i=0;i<80;i++){
+  round=makeRound(id,l,rng);
+  if(startSignature(round)!==previous)break;
+ }
+ // Auch bei einem feststehenden Zufallsgenerator eine andere Aufgabe suchen.
+ if(startSignature(round)===previous){
+  for(let seed=1;seed<=80;seed++){
+   let state=seed;
+   const alternative=makeRound(id,l,()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296));
+   if(startSignature(alternative)!==previous){round=alternative;break}
+  }
+ }
+ const signature=startSignature(round);
+ history.set(key,signature);
+ try{storage?.setItem(storageKey,signature)}catch{}
+ return round;
+}
+
 const words=[
- ['Quelle','Qualle','Fuchs','Hexe','Schule','Dach','Pferd','Spur'],
- ['Quark','Quatsch','Wachs','Büchse','Schatz','Kirche','Pflaume','Stift'],
- ['Häuser','Mäuse','Bäume','Träume','Sträucher','Fächer','Läufer','Zäune'],
- ['Fuchsbau','Quellwasser','Schlüssel','Wäschekorb','Pflanzentopf','Schneeflocke','Bücherregal','Frühstück']
+ ['Quelle','Qualle','Fuchs','Hexe','Schule','Dach','Pferd','Spur','Schaf','Buch','Milch','Fisch','Tisch','Zwerg','Keks','Pilz'],
+ ['Quark','Quatsch','Wachs','Büchse','Schatz','Kirche','Pflaume','Stift','Schnecke','Flasche','Küche','Drache','Würfel','Kreide','Zweige','Strauch'],
+ ['Häuser','Mäuse','Bäume','Träume','Sträucher','Fächer','Läufer','Zäune','Räume','Häute','Bäuche','Säcke','Hände','Wälder','Zähne','Kräuter'],
+ ['Fuchsbau','Quellwasser','Schlüssel','Wäschekorb','Pflanzentopf','Schneeflocke','Bücherregal','Frühstück','Schatzkarte','Taschenlampe','Zahnbürste','Schreibtisch','Schwimmbad','Schneemann','Wörterbuch','Kirchturm']
 ];
 const pairs=[
  [['Hund','Hunde'],['Katze','Katzen'],['Baum','Bäume'],['Haus','Häuser'],['Kind','Kinder'],['Buch','Bücher'],['Ball','Bälle']],
@@ -30,11 +70,12 @@ const pairs=[
  [['Schloss','Schlösser'],['Boden','Böden'],['Vogel','Vögel'],['Garten','Gärten'],['kalt','Kälte'],['warm','Wärme'],['stark','Stärke']]
 ];
 const sorts=[
- ['Hund','laufen','rot','Baum','springen','klein'],
- ['Schlüssel','leuchten','dunkel','Spur','suchen','schnell'],
- ['Freude','entdecken','mutig','Angst','flüstern','leise'],
- ['Geheimnis','verschwinden','geheim','Hoffnung','beobachten','vorsichtig']
+ ['Hund','laufen','rot','Baum','springen','klein','Schaf','malen','laut','Buch','lesen','weich','Ball','rollen','rund'],
+ ['Schlüssel','leuchten','dunkel','Spur','suchen','schnell','Schatz','graben','hell','Fuchs','schleichen','schlau','Weg','finden','lang'],
+ ['Freude','entdecken','mutig','Angst','flüstern','leise','Mut','helfen','stark','Traum','schlafen','müde','Wunsch','hoffen','froh'],
+ ['Geheimnis','verschwinden','geheim','Hoffnung','beobachten','vorsichtig','Abenteuer','untersuchen','spannend','Nachricht','verstecken','unsichtbar','Beweis','vergleichen','eindeutig']
 ];
+function mixLetters(word,r){let letters=shuffle([...word],r);if(letters.join('')===word){const j=letters.findIndex(x=>x!==letters[0]);if(j>0)[letters[0],letters[j]]=[letters[j],letters[0]]}return letters}
 const errors=[
  [['Der','hund','läuft','zum','Teich.'],1,'Hund'],
  [['Im','Wald','liegt','ein','schaz.'],4,'Schatz'],
@@ -46,16 +87,26 @@ export function makeRound(id,l,r=Math.random){
  const int=(a,b)=>a+Math.floor(r()*(b-a+1));
  const name=pick(['Mira','Toni','Nuri','Jona','Lina','Sam'],r);
  const noun=pick(words[l-1],r);
- const calc=()=>{let max=[20,50,100,100][l-1],a=int(l===4?40:5,max-2),b=int(1,max-a);if(l>=2&&r()<.5)return {q:(a+b)+' − '+b,a};return {q:a+' + '+b,a:a+b}};
+ const max=[20,50,100,100][l-1];
+ const calc=()=>{let a=int(l===4?40:5,max-2),b=int(1,max-a);if(l>=2&&r()<.5)return {q:(a+b)+' − '+b,a};return {q:a+' + '+b,a:a+b}};
+ const distinctSteps=(uniqueResults=false)=>{
+  const result=[],seen=new Set(),used=new Set();
+  const add=x=>{if(!seen.has(x.q)&&(!uniqueResults||!used.has(x.a))){seen.add(x.q);used.add(x.a);result.push(x)}};
+  for(let i=0;i<100&&result.length<l+2;i++)add(calc());
+  for(let a=l===4?40:5;a<max&&result.length<l+2;a++)add({q:a+' + 1',a:a+1});
+  return result;
+ };
+ const numericalOptions=a=>{const pool=shuffle(Array.from({length:11},(_,i)=>a+i-5).filter(x=>x!==a&&x>=0&&x<=max),r);return options(a,pool.slice(0,3))};
  const options=(a,others)=>shuffle([...new Set([String(a),...others.map(String)])],r);
  switch(id){
  case 'fehler':{
  let [tokens,index,answer]=errors[l-1];
- if(r()<.5){tokens=[name,'schreibt','das','Wort',noun.toLowerCase(), 'auf.'];index=4;answer=noun;}
+ if(r()<.8){const context=pick([[name,'schreibt','das','Wort'],[name,'liest','das','Wort'],['Auf','dem','Zettel','steht']],r);tokens=[...context,noun.toLowerCase()+(context[0]==='Auf'?'.':''),...(context[0]==='Auf'?[]:['auf.'])];index=context.length;answer=noun;
+ if(context[1]==='liest')tokens[tokens.length-1]='laut.';}
  return {kind:'error',prompt:'Tippe das falsche Wort an und schreibe es richtig.',tokens,index,answer:answer.replace(/\.$/,'')};}
- case 'wort':return {kind:'letters',prompt:'Bringe die Buchstaben in die richtige Reihenfolge. Das Wort beginnt mit '+noun[0]+'.',letters:shuffle([...noun],r),answer:noun};
+ case 'wort':return {kind:'letters',prompt:'Bringe die Buchstaben in die richtige Reihenfolge. Das Wort beginnt mit '+noun[0]+'.',letters:mixLetters(noun,r),answer:noun};
  case 'memory':return {kind:'memory',prompt:'Decke zwei passende Karten auf.',pairs:shuffle(pairs[l-1],r).slice(0,l+2)};
- case 'sort':return {kind:'sort',prompt:'Ordne jedes Wort seiner Wortart zu.',items:shuffle(sorts[l-1].map((w,i)=>({word:w,group:i%3})),r),groups:['Nomen','Verb','Adjektiv']};
+ case 'sort':return {kind:'sort',prompt:'Ordne jedes Wort seiner Wortart zu.',items:shuffle([0,1,2].flatMap(group=>shuffle(sorts[l-1].filter((_,i)=>i%3===group),r).slice(0,2).map(word=>({word,group}))),r),groups:['Nomen','Verb','Adjektiv']};
  case 'fall':{
  const place=pick(['Bibliothek','Turnhalle','Werkstatt','Garten'],r),other=pick(['Keller','Flur','Musikraum'],r);
  const key=pick(['Kompass','Schlüssel','Brief'],r);
@@ -63,10 +114,10 @@ export function makeRound(id,l,r=Math.random){
  return {kind:'choice',prompt:'Wo sollte '+name+' als Nächstes suchen?',story,answer:place,options:options(place,[other,'Schulhof','Küche'])};}
  case 'nachricht':return {kind:'copy',prompt:'Präge dir die Nachricht ein. Verdecke sie selbst.',answer:l===1?noun:l===2?name+' findet '+(noun==='Quark'?'Quark':'das Wort '+noun)+'.':l===3?'Auf dem Zettel steht: '+noun+'. '+name+' liest genau.':name+' liest die Nachricht mit dem Wort '+noun+' und schreibt sie sorgfältig ab.'};
  case 'tresor':case 'labyrinth':{
- let steps=Array.from({length:l+2},calc);
- return {kind:'chain',prompt:id==='tresor'?'Öffne alle Schlösser.':'Wähle an jeder Kreuzung den richtigen Weg.',steps:steps.map(x=>({...x,options:options(x.a,[Math.max(0,x.a-1),Math.min(100,x.a+2),Math.min(100,x.a+5)])}))};}
+ let steps=distinctSteps();
+ return {kind:'chain',prompt:id==='tresor'?'Öffne alle Schlösser.':'Wähle an jeder Kreuzung den richtigen Weg.',steps:steps.map(x=>({...x,options:numericalOptions(x.a)}))};}
  case 'domino':{
- let ps=[],used=new Set();for(let i=0;i<100&&ps.length<l+2;i++){let x=calc();if(!used.has(x.a)){used.add(x.a);ps.push(x)}}for(let a=2;ps.length<l+2;a++)if(!used.has(a)){used.add(a);ps.push({q:'1 + '+(a-1),a})}return {kind:'domino',prompt:'Lege das Ergebnis an die offene Rechnung.',steps:ps,options:shuffle(ps.map(x=>String(x.a)),r)};}
+ let ps=distinctSteps(true);return {kind:'domino',prompt:'Lege das Ergebnis an die offene Rechnung.',steps:ps,options:shuffle(ps.map(x=>String(x.a)),r)};}
  case 'form':{
  let size=l+2, cells=Array.from({length:size},()=>Array.from({length:size},()=>r()<.42));
  if(!cells.flat().some(Boolean))cells[0][0]=true;
@@ -75,10 +126,10 @@ export function makeRound(id,l,r=Math.random){
  let a=shuffle(['Rot','Blau','Grün','Gelb','Orange','Lila'],r).slice(0,l===1?2:l===2?3:4),b=shuffle(['Mütze','Hut','Krone','Helm','Kappe'],r).slice(0,l<3?2:l===3?3:4);
  return {kind:'combo',prompt:'Finde alle unterschiedlichen Kombinationen aus Farbe und Kopfbedeckung.',a,b,total:a.length*b.length};}
  case 'daten':{
- let labels=['Rot','Blau','Grün','Gelb'].slice(0,l===1?3:4),values=shuffle([int(1,5),int(6,10),int(11,15),int(16,20)],r).slice(0,labels.length);
+ let labels=shuffle(['Rot','Blau','Grün','Gelb'],r).slice(0,l===1?3:4),values=shuffle([int(1,5),int(6,10),int(11,15),int(16,20)],r).slice(0,labels.length);
  let answer=l===1?labels[values.indexOf(Math.max(...values))]:l===2?String(values.reduce((a,b)=>a+b,0)):l===3?String(Math.max(...values)-Math.min(...values)):String(values[0]+values[1]-values[2]);
  if(l===4&&+answer<0){values.sort((a,b)=>b-a);answer=String(values[0]+values[1]-values[2])}
- return {kind:'data',prompt:l===1?'Welche Farbe hat die meisten Stimmen?':l===2?'Wie viele Stimmen gibt es insgesamt?':l===3?'Wie viele Stimmen mehr hat die häufigste als die seltenste Farbe?':'Wie viele Stimmen haben Rot und Blau zusammen mehr als Grün?',labels,values,answer};}
+ return {kind:'data',prompt:l===1?'Welche Farbe hat die meisten Stimmen?':l===2?'Wie viele Stimmen gibt es insgesamt?':l===3?'Wie viele Stimmen mehr hat die häufigste als die seltenste Farbe?':'Wie viele Stimmen haben '+labels[0]+' und '+labels[1]+' zusammen mehr als '+labels[2]+'?',labels,values,answer};}
  }
 }
 const el=(tag,text,props={})=>Object.assign(document.createElement(tag),text==null?props:{textContent:text,...props});
@@ -103,12 +154,15 @@ export function openGames(host,subject,progress,save,back){
  host.append(grid,button('Zur Lernübersicht',back));
  };
  function play(g,l){
- const round=makeRound(g.id,l);
+ let storage=null;try{storage=globalThis.localStorage}catch{}
+ const round=nextRound(g.id,l,{storage});
  host.replaceChildren();
  const section=el('section',null,{className:'card'});
+ const guidance={error:'1. Tippe auf das falsch geschriebene Wort. 2. Schreibe es richtig. 3. Prüfe deine Lösung.',letters:'Tippe die Buchstaben nacheinander an. Oben entsteht dein Wort. Mit Zurücksetzen kannst du neu beginnen.',memory:'Tippe zwei Karten an. Gehören beide Wörter zusammen? Wenn nicht, verdecke sie wieder.',sort:'Lies das Wort und tippe auf Nomen, Verb oder Adjektiv. Beispiel: Hund = Nomen, laufen = Verb, rot = Adjektiv.',choice:'Lies zuerst die Geschichte. Tippe dann auf die Antwort, die zu den Hinweisen passt.',copy:'Lies die Nachricht. Tippe auf Nachricht verdecken. Schreibe sie aus dem Kopf in das Feld.',chain:'Rechne die Aufgabe aus und tippe auf das richtige Ergebnis. Danach erscheint die nächste Rechnung.',domino:'Rechne aus und tippe auf das passende Ergebnis. Jede Zahl passt nur einmal.',mirror:'Links siehst du das Muster. Tippe rechts die Kästchen an, die im Spiegel gefüllt sein müssen. Prüfe am Ende.',combo:'Wähle eine Farbe und eine Kopfbedeckung. Tippe auf Kombination hinzufügen. Suche dann eine neue Mischung.',data:'Lies die Zahlen in der Tabelle. Beantworte die Frage mit einer Farbe oder Zahl.'};
+
  const status=el('p','',{className:'feedback'});status.setAttribute('aria-live','polite');
  const panel=el('div'); const controls=el('div');
- section.append(el('div',g.icon+' Level '+l,{className:'badge'}),el('h2',g.title),el('p',round.prompt),panel,status,controls);
+ section.append(el('div',g.icon+' Level '+l,{className:'badge'}),el('h2',g.title),el('p',round.prompt),el('p',guidance[round.kind],{className:'muted'}),panel,status,controls);
  host.append(section,button('Zur Spielauswahl',menu),button('Zur Lernübersicht',back));
  let mistakes=0,finished=false,saving=false;
  const say=t=>status.textContent=t;
@@ -117,7 +171,7 @@ export function openGames(host,subject,progress,save,back){
  if(finished)return;finished=true;
  panel.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=true);
  say(mistakes?'Fall gelöst! Du bist drangeblieben.':'⭐ Fantastisch! Alle Spuren richtig gelöst.');
- const store=button('Ergebnis speichern',async()=>{
+ const store=button('Ergebnis speichern und Runde beenden',async()=>{
  if(saving)return;saving=true;store.disabled=true;
  try{await save(gameKey(g.id,l),{done:true,correct:mistakes===0,hints:Math.min(100,mistakes)});if(!host.contains(section))return;say('🏅 Runde gespeichert! '+(mistakes?'Weiter so!':'Detektivstern verdient!'));controls.replaceChildren(button('Neue Runde',()=>play(g,l)),button('Zur Spielauswahl',menu))}
  catch(e){if(host.contains(section)){say('Nicht gespeichert: '+e.message);store.disabled=false;saving=false}}
@@ -149,7 +203,7 @@ export function openGames(host,subject,progress,save,back){
  }));
  board.append(...bs);panel.append(board);break;}
  case 'sort':{
- let i=0;const draw=()=>{panel.replaceChildren(el('h2',round.items[i].word));choose(round.groups,round.groups[round.items[i].group],panel,()=>{if(++i===round.items.length)finish();else{say('Richtig!');draw()}})};draw();break;}
+ let i=0;const draw=()=>{panel.replaceChildren(el('h2',round.items[i].word));choose(shuffle(round.groups),round.groups[round.items[i].group],panel,()=>{if(++i===round.items.length)finish();else{say('Richtig!');draw()}})};draw();break;}
  case 'choice':panel.append(el('p',round.story,{className:'story'}));choose(round.options,round.answer);break;
  case 'copy':{
  const story=el('p',round.answer,{className:'story'});let covered=false;const area=el('div');const cover=button('Nachricht verdecken',()=>{covered=!covered;story.textContent=covered?'🔒 Nachricht verdeckt':round.answer;cover.textContent=covered?'Noch einmal ansehen':'Nachricht verdecken';area.replaceChildren();if(covered)answerBox(round.answer,area)});panel.append(story,cover,area);break;}
